@@ -1,0 +1,7 @@
+annee,reglage,arbres,max,rmse_train,rmse_valid,ecart
+2022,ancien réglage,280,3000,998,1905,1.91
+2022,nouveau réglage,869,8000,789,1885,2.39
+2023,ancien réglage,2808,3000,403,1255,3.12
+2023,nouveau réglage,2227,8000,612,1189,1.94
+2024,ancien réglage,3000,3000,403,1065,2.64
+2024,nouveau réglage,1895,8000,644,1000,1.55

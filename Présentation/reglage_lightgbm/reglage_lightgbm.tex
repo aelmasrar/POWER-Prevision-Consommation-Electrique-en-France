@@ -1,0 +1,603 @@
+% Projet POWER : réglage de LightGBM par validation glissante, et score face à RTE en météo prévue
+% Compiler avec pdfLaTeX (Overleaf) ou tectonic, avec le dossier figures/.
+% Chiffres : journal/pistes_et_comparaison.md, section 12 ; résultats bruts : resultats/experiences_lightgbm.csv
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+% faire apparaître un élément TikZ à une étape donnée
+\tikzset{invisible/.style={opacity=0},
+  visible on/.style={alt={#1{}{invisible}}},
+  alt/.code args={<#1>#2#3}{\alt<#1>{\pgfkeysalso{#2}}{\pgfkeysalso{#3}}}}
+
+% ---------- Couleurs du projet ----------
+\definecolor{bleuPOWER}{RGB}{51,51,170}
+\definecolor{grisBande}{RGB}{140,140,140}
+\definecolor{grisTexte}{RGB}{90,90,100}
+\definecolor{orangeRTE}{RGB}{217,105,43}
+\definecolor{vertBon}{RGB}{40,120,60}
+\definecolor{rougeMal}{RGB}{190,40,40}
+\definecolor{fondCarte}{RGB}{238,238,248}
+\definecolor{grisClair}{RGB}{205,205,215}
+
+% ---------- Style : bandeau gris, titre sur fond bleu, numéro en haut à droite ----------
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=bleuPOWER}
+\setbeamercolor{alerted text}{fg=bleuPOWER}
+\setbeamerfont{frametitle}{size=\Large}
+\setbeamertemplate{itemize item}{\color{bleuPOWER}$\blacksquare$}
+\setbeamertemplate{itemize subitem}{\color{bleuPOWER}--}
+\setbeamercovered{invisible}
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{-0.2ex}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[grisBande] (current page.north west) rectangle ([yshift=-0.55cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.55cm,xshift=0.3cm]current page.north west)
+                     rectangle ([yshift=-1.55cm,xshift=-1.6cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.75cm,xshift=-1.25cm]current page.north east)
+                     rectangle ([yshift=-0.95cm,xshift=-1.05cm]current page.north east);
+    \node[anchor=west,text=white,font=\Large] at ([yshift=-1.05cm,xshift=0.7cm]current page.north west)
+         {\insertframetitle};
+    \node[text=bleuPOWER,font=\small] at ([yshift=-1.3cm,xshift=-0.75cm]current page.north east)
+         {\insertframenumber};
+  \end{tikzpicture}%
+  \vspace*{1.25cm}%
+}
+
+\setbeamercolor{block title}{bg=bleuPOWER,fg=white}
+\setbeamercolor{block body}{bg=fondCarte,fg=black}
+\setbeamercolor{block title alerted}{bg=orangeRTE,fg=white}
+\setbeamercolor{block body alerted}{bg=orangeRTE!10,fg=black}
+\usepackage{pgf}
+% couleurs et lignes du planning : nom, rang, début, fin (en semaines), couleur, étape
+\definecolor{ganttFait}{RGB}{46,140,80}
+\definecolor{ganttCours}{RGB}{51,51,170}
+\definecolor{ganttVenir}{RGB}{205,205,215}
+\definecolor{ganttJalon}{RGB}{200,40,40}
+\newcommand{\ggroupe}[3]{\node[anchor=west,text=bleuPOWER,font=\scriptsize\bfseries,visible on=<#3->] at (-5,-#2) {#1};}
+\newcommand{\gtache}[6]{%
+  \node[anchor=west,visible on=<#6->] at (-4.8,-#2) {#1};
+  \fill[#5,visible on=<#6->] (#3,-#2-0.38) rectangle (#4,-#2+0.38);}
+
+\newcommand{\source}[1]{\par\vfill{\scriptsize\color{grisTexte}#1}}
+\newcommand{\bon}[1]{{\color{vertBon}\textbf{#1}}}
+\newcommand{\mal}[1]{{\color{rougeMal}#1}}
+\newcommand{\rte}[1]{{\color{orangeRTE}\textbf{#1}}}
+% une cellule de tableau qui apparaît à l'étape #1
+\newcommand{\pop}[2]{\uncover<#1->{#2}}
+% une ligne de tableau entière qui apparaît à l'étape #1 (8 colonnes)
+\newcommand{\ligne}[9]{\pop{#1}{#2} & \pop{#1}{#3} & \pop{#1}{#4} & \pop{#1}{#5} & \pop{#1}{#6} & \pop{#1}{#7} & \pop{#1}{#8} & \pop{#1}{#9} \\}
+% une ligne de tableau de 6 colonnes
+\newcommand{\lignesix}[7]{\pop{#1}{#2} & \pop{#1}{#3} & \pop{#1}{#4} & \pop{#1}{#5} & \pop{#1}{#6} & \pop{#1}{#7} \\}
+% un pli de la validation glissante : rang, fin de l'entraînement (année), année validée, étape
+\newcommand{\pli}[4]{%
+  \node[anchor=east,font=\small,visible on=<#4->] at (-0.2,-#1) {Pli #1};
+  \fill[bleuPOWER!70,visible on=<#4->] (0,-#1-0.3) rectangle ({(#2-2011)*0.75},-#1+0.3);
+  \node[text=white,font=\scriptsize,visible on=<#4->] at ({(#2-2011)*0.375},-#1) {entraînement $\le$ #2};
+  \fill[orangeRTE,visible on=<#4->] ({(#3-2012)*0.75},-#1-0.3) rectangle ({(#3-2011)*0.75},-#1+0.3);
+  \node[text=white,font=\scriptsize\bfseries,visible on=<#4->] at ({(#3-2011.5)*0.75},-#1) {#3};}
+
+% état d'un problème : réglé, en partie, ouvert
+\newcommand{\regle}{{\color{vertBon}\textbf{réglé}}}
+\newcommand{\partiel}{{\color{orangeRTE}\textbf{en partie}}}
+\newcommand{\ouvert}{{\color{rougeMal}\textbf{ouvert}}}
+% boîtes du schéma du projet
+\tikzset{boite/.style={draw=bleuPOWER,fill=fondCarte,rounded corners=2pt,thick,
+  minimum width=2.7cm,minimum height=0.95cm,align=center,font=\scriptsize},
+  modele/.style={boite,fill=bleuPOWER!12},
+  fleche/.style={-{Stealth[length=2.2mm]},thick,bleuPOWER}}
+\newcommand{\qui}[1]{{\color{bleuPOWER}\bfseries #1}\\}
+% une page du PDF d'un collègue, en pleine page ; on masque son ancien numéro « n / N »
+\newcommand{\diapo}[2]{%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \node at (current page.center) {\includegraphics[page=#2,width=\paperwidth,height=\paperheight]{#1}};
+      \fill[white] (current page.south east) rectangle ++(-2.3,0.45);
+      \node[text=bleuPOWER,font=\small,anchor=south east] at ([xshift=-0.35cm,yshift=0.08cm]current page.south east) {\insertframenumber};
+    \end{tikzpicture}
+  \end{frame}}
+
+\begin{document}
+
+% =====================================================================
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[bleuPOWER] ([yshift=-1.4cm]current page.north west) rectangle ([yshift=-5.2cm]current page.north east);
+    \node[anchor=west,text=white,font=\huge\bfseries] at ([yshift=-2.7cm,xshift=1cm]current page.north west)
+         {POWER : où en est le projet};
+    \node[anchor=west,text=white,font=\large] at ([yshift=-3.7cm,xshift=1cm]current page.north west)
+         {Le problème, les données, trois modèles et la même démarche};
+    \node[anchor=west,text=grisTexte,font=\normalsize] at ([yshift=-6.2cm,xshift=1cm]current page.north west)
+         {Prévision de la consommation électrique en France, la veille pour le lendemain};
+    \node[anchor=west,text=grisTexte,font=\small] at ([yshift=-6.9cm,xshift=1cm]current page.north west)
+         {Momo $\cdot$ 25 novembre 2026};
+  \end{tikzpicture}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Le projet en un schéma}
+  \centering
+  \begin{tikzpicture}
+    % sources
+    \node[boite] (rte) at (0,1.8) {\textbf{RTE éCO2mix}\\conso + prévision J-1};
+    \node[boite] (mf) at (0,0.6) {\textbf{Météo-France}\\12 stations, mesurée};
+    \node[boite] (cal) at (0,-0.6) {\textbf{Calendrier}\\fériés, vacances, événements};
+    \node[boite,visible on=<4->] (om) at (0,-1.8) {\textbf{Open-Meteo, TIGGE}\\météo prévue la veille};
+    \node[font=\scriptsize\bfseries,text=bleuPOWER] at (0,2.75) {Sources};
+    % base
+    \node[boite,minimum height=2.2cm,visible on=<2->] (base) at (3.6,0.6) {\textbf{Base PostgreSQL}\\(Neon)\\[0.3em]vue \texttt{v\_base\_modele}\\[0.3em]une ligne par heure\\2012-2025};
+    \node[font=\scriptsize,text=grisTexte,align=center,visible on=<2->] at (3.6,2.35) {\qui{Hugo}météo, événements};
+    \foreach \s in {rte,mf,cal} \draw[fleche,visible on=<2->] (\s.east) -- (base.west);
+    % modèles
+    \node[modele,visible on=<3->] (lgb) at (7.2,1.8) {\qui{Momo}LightGBM};
+    \node[modele,visible on=<3->] (cat) at (7.2,0.6) {\qui{Maxime}CatBoost + SHAP};
+    \node[modele,visible on=<3->] (xgb) at (7.2,-0.6) {\qui{Yassine, Amine}XGBoost};
+    \foreach \m in {lgb,cat,xgb} \draw[fleche,visible on=<3->] (base.east) -- (\m.west);
+    % météo prévue : seulement pour évaluer
+    \node[draw=orangeRTE,dashed,rounded corners=3pt,inner sep=4pt,fit=(lgb)(cat)(xgb),visible on=<4->] (trois) {};
+    \draw[fleche,dashed,orangeRTE,visible on=<4->] (om.east) -| (trois.south);
+    \node[font=\scriptsize,text=orangeRTE,anchor=south,visible on=<4->] at (4.6,-1.75) {évaluation ; bientôt aussi l'entraînement (TIGGE)};
+    % tableau de bord
+    \node[boite,minimum height=2.2cm,visible on=<5->] (dash) at (10.8,0.6) {\qui{Amine}\textbf{Tableau de bord}\\Streamlit\\[0.3em]prédictions,\\performances};
+    \foreach \m in {lgb,cat,xgb} \draw[fleche,visible on=<5->] (\m.east) -- (dash.west);
+  \end{tikzpicture}
+
+  \vspace{0.8em}
+  \uncover<6->{\small Règles communes : entraînement $\le$ 2023, validation 2024, test 2025 \textbf{une seule fois} ;
+  rien de connu moins de 48\,h avant ; comparaison à la \rte{prévision J-1 de RTE}.}
+\end{frame}
+
+
+% =====================================================================
+% 1. Le problème et les données (diapos de Yassine, Maxime et Hugo)
+\begin{frame}{Les variables d'entrée}
+  \vspace*{-0.3em}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{L{3.4cm}L{9.9cm}}
+    \toprule
+    \pop{1}{\textbf{Passé de la conso} {\scriptsize (3)}} & \pop{1}{\texttt{lag\_48h}, \texttt{lag\_168h} (même heure il y a 2 et 7 jours), \texttt{moy\_7j\_48h} (moyenne de la semaine, vue 48\,h avant)} \\
+    \pop{2}{\textbf{Météo} {\scriptsize (8)}} & \pop{2}{température, humidité, vent, rayonnement, ensoleillement, pluie ; \texttt{temp\_moy\_24h}, \texttt{temp\_moy\_72h} (moyennes sur 24\,h et 72\,h)} \\
+    \pop{3}{\textbf{Calendrier} {\scriptsize (16)}} & \pop{3}{heure, jour de la semaine, jour de l'année, mois, saison ; week-end, férié (et lequel), jour ouvré ; vacances par zone, Noël, fin d'année, saison de chauffage} \\
+    \pop{4}{\textbf{Événements} {\scriptsize (2)}} & \pop{4}{\texttt{en\_confinement}, \texttt{evt\_energie} (crise de l'énergie depuis 2022)} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.8em}
+  \uncover<5->{%
+  \begin{tabular}{L{3.4cm}L{9.9cm}}
+    \textbf{Les trois modèles} & ces mêmes \textbf{29 variables} \\
+    \textbf{Jamais} & la prévision RTE ; rien de connu moins de 48\,h avant l'heure prédite \\
+  \end{tabular}}
+\end{frame}
+
+\diapo{collegues/xgboost_serie_temporelle.pdf}{1}
+\diapo{collegues/catboost_eda_shap_incertitude.pdf}{1}
+\diapo{collegues/hugo_meteo_prevue.pdf}{1}
+\diapo{collegues/hugo_meteo_prevue.pdf}{2}
+
+% =====================================================================
+% 2. La démarche commune aux trois modèles
+\begin{frame}{Trois modèles, la même démarche}
+  \centering
+  \begin{tikzpicture}[etape/.style={draw=bleuPOWER,fill=fondCarte,rounded corners=2pt,thick,
+      minimum width=3.9cm,minimum height=1.1cm,align=center,font=\small}]
+    \node[etape] (e1) at (0,0) {\textbf{1. Mêmes variables}\\{\scriptsize températures lissées, \texttt{evt\_energie}}};
+    \node[etape,visible on=<2->] (e2) at (4.6,0) {\textbf{2. Météo prévue}\\{\scriptsize pour valider 2024}};
+    \node[etape,visible on=<3->] (e3) at (9.2,0) {\textbf{3. Réglage sur 3 années}\\{\scriptsize pas seulement sur 2024}};
+    \draw[fleche,visible on=<2->] (e1) -- (e2);
+    \draw[fleche,visible on=<3->] (e2) -- (e3);
+  \end{tikzpicture}
+
+  \vspace{1.2em}
+  \uncover<4->{%
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{llll}
+    \toprule
+     & \textbf{1. Variables} & \textbf{2. Météo prévue} & \textbf{3. Réglage sur 3 années} \\
+    \midrule
+    \textbf{XGBoost} (Amine) & 17 $\to$ 29 variables & \bon{fait} & \textcolor{orangeRTE}{protocole prêt} (2021-2023) \\
+    \textbf{LightGBM} (Momo) & \texttt{evt\_energie}, températures lissées & \bon{fait} & \bon{fait} (2022-2024) \\
+    \textbf{CatBoost} (Maxime) & les mêmes 29 variables & \bon{fait} & \bon{fait} (2022-2024) \\
+    \bottomrule
+  \end{tabular}}
+
+  \vspace{1em}
+  \uncover<5->{\small XGBoost harmonisé : MAE 2024 de \textbf{1\,248 à 821 MW}, biais de +824 à $-$173 MW, à réglages identiques.}
+  \source{Validation 2024, météo mesurée pour la dernière ligne.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Étape 2 : la météo prévue, environ +6\,\% d'erreur}
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    \textbf{RMSE validation 2024} & \textbf{Météo mesurée} & \textbf{Météo prévue} & \textbf{Écart} \\
+    \midrule
+    \pop{2}{XGBoost} & \pop{2}{1\,043 MW} & \pop{2}{1\,112 MW} & \pop{2}{+6,6\,\%} \\
+    \pop{3}{LightGBM} & \pop{3}{930 MW} & \pop{3}{997 MW} & \pop{3}{+7,2\,\%} \\
+    \pop{4}{CatBoost} & \pop{4}{955 MW} & \pop{4}{1\,010 MW} & \pop{4}{+5,8\,\%} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1.2em}
+  \begin{itemize}
+    \item<1-> Même protocole : entraînement $\le$ 2023 sur la météo mesurée, validation 2024 sur la \textbf{prévision de la veille} (table \texttt{meteo\_prevue} de Neon), températures lissées recalculées
+    \item<5-> Les trois modèles perdent \textbf{autant} : l'écart vient de la météo, pas du modèle
+    \item<6-> Les anciens scores en météo mesurée étaient \textbf{optimistes} ; les nouveaux sont ceux qu'on aurait vraiment eus
+    \item<7-> \alert{Limite} : prévision absente avant le 19 janvier 2024 ; échéance de 24 à 47\,h, pas garantie à 48\,h
+  \end{itemize}
+  \source{Environ 8\,300 heures de 2024 qui ont une prévision (sans le 1\textsuperscript{er}-19 janvier).}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Étape 3 : régler sur trois années}
+  \centering
+  \vspace*{-0.6em}
+  \begin{tikzpicture}[scale=0.45,every node/.style={scale=0.7}]
+    \foreach \a in {2012,2016,2020,2024} {
+      \node[font=\scriptsize,text=grisTexte] at ({(\a-2011.5)*0.75},-0.3) {\a};
+    }
+    \pli{1}{2021}{2022}{1}
+    \pli{2}{2022}{2023}{1}
+    \pli{3}{2023}{2024}{1}
+  \end{tikzpicture}
+
+  \vspace{0.3em}
+  \footnotesize
+  \begin{tabular}{L{1.6cm}L{6.2cm}L{4.4cm}}
+    \toprule
+     & \textbf{Ce qui a été testé} & \textbf{RMSE moyenne sur les 3 années} \\
+    \midrule
+    \pop{2}{\textbf{LightGBM}} & \pop{2}{arbres plus simples, 60\,\% des variables par arbre, arbres linéaires} & \pop{2}{\bon{1\,408 $\to$ 1\,302 MW} ($-$8\,\%)} \\
+    \pop{3}{\textbf{CatBoost}} & \pop{3}{9 réglages (profondeur 4, 6, 8 ; pénalité 3, 10, 30)} & \pop{3}{entre 1\,465 et 1\,507 MW : \textbf{du bruit}} \\
+    \pop{4}{\textbf{XGBoost}} & \pop{4}{profondeur 3 à 10, plis 2021, 2022, 2023} & \pop{4}{\textcolor{orangeRTE}{protocole prêt, résultats à venir}} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.4em}
+  \begin{itemize}\small
+    \item<5-> Point commun : \textbf{2022 reste mal prévue} quel que soit le réglage : l'écart entraînement / validation vient surtout des \textbf{changements d'une année à l'autre} (crise de l'énergie), pas seulement d'un modèle trop complexe
+  \end{itemize}
+  \source{Chaque année est prévue par un modèle entraîné sur les années d'avant. 2025 n'est pas utilisée.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Les résultats : validation 2024 avec la météo prévue}
+  \centering
+  \begin{tabular}{lrrrr}
+    \toprule
+     & \textbf{MAE} & \textbf{RMSE} & \textbf{MAPE} & \textbf{Biais} \\
+    \midrule
+    \rte{RTE J-1} & 1\,382 MW & 1\,703 MW & 2,84\,\% & $-$1\,109 MW \\
+    \pop{2}{\textbf{XGBoost}} & \pop{2}{832 MW} & \pop{2}{1\,112 MW} & \pop{2}{1,68\,\%} & \pop{2}{--} \\
+    \pop{3}{\textbf{CatBoost}} & \pop{3}{--} & \pop{3}{1\,014 MW} & \pop{3}{1,58\,\%} & \pop{3}{--} \\
+    \pop{4}{\textbf{LightGBM}} & \pop{4}{\bon{761 MW}} & \pop{4}{\bon{997 MW}} & \pop{4}{\bon{1,55\,\%}} & \pop{4}{$-$171 MW} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1.2em}
+  \begin{itemize}
+    \item<5-> Les trois modèles font \textbf{35 à 41\,\% de RMSE en moins que RTE}, avec la même information que lui
+    \item<6-> LightGBM et CatBoost sont \textbf{au coude à coude} (17 MW de RMSE) : l'écart est dans le bruit
+    \item<7-> XGBoost est un cran derrière ; son réglage sur 3 années n'a pas encore de résultats
+  \end{itemize}
+  \source{-- : non communiqué. Heures avec prévision météo (environ 8\,300), à quelques dizaines d'heures près selon le modèle. CatBoost : réglage retenu sur 3 années, moyenne sur 3 graines.}
+\end{frame}
+
+% =====================================================================
+% 3. Ce que chaque modèle apporte en plus
+\diapo{collegues/xgboost_serie_temporelle.pdf}{2}
+% Amine : XGBoost, ses 8 diapos refaites au style de la présentation
+% (contenu et chiffres repris de son PDF collegues/xgboost_shap_amine.pdf)
+\begin{frame}{XGBoost : de 17 à 29 variables}
+  \small
+  \textbf{Version initiale (17 variables)} : consommation, météo, calendrier, événements.
+
+  \vspace{0.4em}
+  \textbf{13 variables ajoutées}, \texttt{mois\_num} retirée, mêmes réglages :
+  \begin{itemize}\setlength{\itemsep}{0.1em}
+    \item consommation : \texttt{moy\_7j\_48h}
+    \item météo : humidité, ensoleillement, pluie, \texttt{temp\_moy\_24h}, \texttt{temp\_moy\_72h}
+    \item calendrier : saison, nom du férié, jour ouvré, Noël, fin d'année, saison de chauffage
+    \item événements : \texttt{evt\_energie}
+  \end{itemize}
+
+  \vspace{0.3em}
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Validation 2024, météo mesurée & 17 variables & 29 variables & Gain \\
+    \midrule
+    RMSE (MW) & 1\,699 & \textbf{1\,099} & \bon{$-$35\,\%} \\
+    MAE (MW)  & 1\,248 & \textbf{821}    & \bon{$-$34\,\%} \\
+    MAPE      & 2,42\,\% & \textbf{1,62\,\%} & \bon{$-$33\,\%} \\
+    \bottomrule
+  \end{tabular}
+  \source{Gain = (erreur initiale $-$ erreur nouvelle) / erreur initiale.}
+\end{frame}
+
+\begin{frame}{XGBoost : importance des variables (SHAP)}
+  \centering
+  {\small Part de l'importance SHAP, validation 2024, météo mesurée}\\[0.6em]
+  \begin{tikzpicture}[x=0.36cm,y=0.5cm,font=\small]
+    \foreach \n/\v [count=\i] in {lag\_168h/22.39,temp\_moy\_24h/13.54,lag\_48h/13.52,heure/10.1,
+        est\_jour\_ouvre/8.9,evt\_energie/8.69,temperature\_c/5.34,jour\_semaine/4.13,
+        temp\_moy\_72h/2.71,jour\_annee/2.29} {
+      \node[anchor=east,font=\ttfamily\footnotesize] at (-0.3,-\i) {\n};
+      \fill[bleuPOWER] (0,-\i-0.36) rectangle (\v,-\i+0.36);
+      \node[anchor=west,font=\footnotesize] at (\v,-\i) {\pgfmathprintnumber[use comma,fixed,precision=1]{\v}\,\%};
+    }
+    \draw[grisTexte] (0,-0.4) -- (0,-10.6);
+  \end{tikzpicture}
+
+  \vspace{0.5em}
+  {\small En tête : la conso d'il y a 7 jours, la température lissée et l'heure.}
+\end{frame}
+
+\begin{frame}{XGBoost : la météo prévue}
+  \small
+  \begin{itemize}\setlength{\itemsep}{0.3em}
+    \item Entraînement 2012-2023 : météo mesurée (105\,025 lignes)
+    \item Validation 2024 : météo \textbf{prévue} (table \texttt{meteo\_prevue} de Neon), températures lissées recalculées
+  \end{itemize}
+
+  \vspace{0.6em}
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Validation 2024 & Météo mesurée & Météo prévue & Écart \\
+    \midrule
+    RMSE (MW) & 1\,043 & 1\,112 & +6,6\,\% \\
+    MAE (MW)  & 785    & 832    & +5,9\,\% \\
+    MAPE      & 1,59\,\% & 1,68\,\% & +0,09 pt \\
+    \bottomrule
+  \end{tabular}
+
+\end{frame}
+
+\begin{frame}{XGBoost : choisir les variables avec SHAP}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{L{6.6cm}L{3cm}l}
+    \toprule
+    \textbf{Étape} & \textbf{Période} & \textbf{Météo} \\
+    \midrule
+    Entraîner le modèle qui sert au calcul de SHAP & 2012-2022 & mesurée \\
+    Calculer les valeurs SHAP & 2023 & mesurée \\
+    Garder les variables qui font 80, 85 ou 90\,\% de l'importance & SHAP de 2023 & mesurée \\
+    Réentraîner les quatre modèles & 2012-2023 & mesurée \\
+    Valider les quatre modèles & 2024 & \textbf{prévue} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  \raggedright
+  2024 ne sert pas à choisir les variables. Quatre modèles : toutes les variables (29), SHAP-80, SHAP-85, SHAP-90.
+\end{frame}
+
+\begin{frame}{XGBoost : sélection par SHAP, les résultats}
+  \centering
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Modèle & Variables & RMSE entr. & RMSE valid. & MAE valid. & MAPE valid. \\
+    \midrule
+    \textbf{Toutes} & 29 & 355 & \textbf{1\,112} & \textbf{832} & \textbf{1,68\,\%} \\
+    SHAP-80 & 7  & 1\,633 & 2\,161 & 1\,557 & 3,08\,\% \\
+    SHAP-85 & 8  & 1\,030 & 1\,835 & 1\,272 & 2,48\,\% \\
+    SHAP-90 & 10 & 685    & 1\,216 & 886    & 1,80\,\% \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1.2em}
+  \raggedright
+  \begin{block}{Résultat}
+    Garder les 29 variables reste le plus précis. SHAP-90 garde 10 variables ($-$65,5\,\%) et entraîne
+    67\,\% plus vite, pour une RMSE de validation plus haute de 9,3\,\%.
+  \end{block}
+  \source{Validation 2024, météo prévue. Erreurs en MW.}
+\end{frame}
+
+\begin{frame}{XGBoost : variables en double (corrélation de Pearson)}
+  \small
+  27 variables numériques (saison et nom du férié exclus), $N = 105\,025$ heures d'entraînement.
+
+  \vspace{0.6em}
+  \centering
+  $\displaystyle r_{ij} = \frac{\mathrm{Cov}(X_i, X_j)}{\sigma_{X_i}\,\sigma_{X_j}}
+  \qquad
+  R = \begin{pmatrix} 1 & r_{12} & \cdots & r_{1,27} \\ r_{21} & 1 & \cdots & r_{2,27} \\
+      \vdots & \vdots & \ddots & \vdots \\ r_{27,1} & r_{27,2} & \cdots & 1 \end{pmatrix} \in \mathbb{R}^{27\times 27}$
+
+  \vspace{0.8em}
+  \raggedright
+  $X_i$, $X_j$ : valeurs horaires de deux variables sur l'entraînement.
+
+  \vspace{0.6em}
+  \begin{block}{Méthode}
+    Carte de chaleur de $R$, repérer les couples avec $|r_{ij}| \ge 0{,}90$, retirer l'une des deux et comparer les erreurs.
+  \end{block}
+\end{frame}
+
+\begin{frame}{XGBoost : élimination pas à pas (RFE)}
+  \small
+  \textbf{Principe} : retirer une à une les variables les moins importantes.
+  \begin{enumerate}\setlength{\itemsep}{0.15em}
+    \item Entraîner XGBoost avec les 29 variables
+    \item Calculer SHAP sur une validation interne (dans le temps)
+    \item Retirer la variable la moins importante
+    \item Réentraîner, recalculer, recommencer : $29 \to 28 \to \cdots \to 1$
+  \end{enumerate}
+
+  \vspace{0.4em}
+  Tracer RMSE, MAE et MAPE (entraînement et validation interne) selon le nombre de variables, puis garder
+  \[ p^* = \arg\min_{p \in \{1,\dots,29\}} \mathrm{RMSE}_{\text{valid. interne}}(p) \]
+  Le sous-ensemble retenu est ensuite évalué sur 2024. 2025 reste réservée.
+\end{frame}
+
+\begin{frame}{XGBoost : profondeur des arbres sur trois années}
+  \small
+  \textbf{Réglage étudié} : \texttt{max\_depth} (7 aujourd'hui), $d \in \{3, \dots, 10\}$, le reste inchangé.
+
+  \vspace{0.6em}
+  \centering
+  \begin{tabular}{ccc}
+    \toprule
+    Pli & Entraînement & Validation interne \\
+    \midrule
+    1 & 2012-2020 & 2021 \\
+    2 & 2012-2021 & 2022 \\
+    3 & 2012-2022 & 2023 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.6em}
+  $\displaystyle d^* = \arg\min_d \frac{1}{3}\sum_{k=1}^{3} \mathrm{RMSE}_{k,\text{valid.}}(d)$
+
+  \vspace{0.6em}
+  \raggedright
+  Tracer les erreurs moyennes (entraînement et validation) selon $d$, puis réentraîner avec $d^*$ sur 2012-2023 et évaluer sur 2024.
+\end{frame}
+
+% =====================================================================
+\begin{frame}{LightGBM : des arbres linéaires pour les pics}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{itemize}
+        \item<1-> Un arbre classique \textbf{ne prédit pas au-delà de ce qu'il a vu} : plafond sur les pics de froid
+        \item<2-> Arbre linéaire : \textbf{une petite régression dans chaque feuille}, qui peut prolonger la tendance
+        \item<4-> Contreparties : SHAP seulement approché, été un peu moins bon
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \uncover<3->{
+      \small
+      \begin{tabular}{lrr}
+        \toprule
+        \textbf{MAE 2024} & \textbf{Classique} & \textbf{Linéaire} \\
+        \midrule
+        Pics $>$ 75 GW & 1\,524 & \bon{999} \\
+        Hiver (3 ans) & 1\,358 & \bon{1\,322} \\
+        Été (3 ans) & 730 & \mal{793} \\
+        Toutes heures & 764 & \bon{727} \\
+        \bottomrule
+      \end{tabular}}
+    \end{column}
+  \end{columns}
+  \source{MAE en MW, météo mesurée. Même idée que l'hybride envisagé pour XGBoost : laisser une droite prolonger ce que les arbres ne savent pas prolonger.}
+\end{frame}
+
+% =====================================================================
+% 4. Bilan et suite
+\begin{frame}{Bilan : les problèmes rencontrés}
+  \vspace*{-0.5em}
+  \centering
+  \scriptsize
+  \renewcommand{\arraystretch}{0.88}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{L{1.05cm}L{5.5cm}L{5.1cm}L{1.3cm}}
+    \toprule
+    \textbf{Qui} & \textbf{Problème} & \textbf{Ce qu'on a fait} & \textbf{État} \\
+    \midrule
+    \pop{1}{Hugo} & \pop{1}{Prévisions météo archivées payantes ; Open-Meteo seulement depuis 2024} & \pop{1}{TIGGE (ECMWF) depuis 2006, une valeur / 6\,h : météo prévue sur 2014-2025, en cours} & \pop{1}{\partiel} \\
+    \pop{1}{Hugo} & \pop{1}{Tempo inconnu avant sept. 2014, gain nul} & \pop{1}{Tempo retiré des variables} & \pop{1}{\regle} \\
+    \midrule
+    \pop{2}{Amine} & \pop{2}{XGBoost surestime (+824 MW)} & \pop{2}{29 variables harmonisées : biais $-$173 MW} & \pop{2}{\regle} \\
+    \pop{2}{Amine} & \pop{2}{3\,000 arbres sans arrêt anticipé, écart entraînement / validation 744 MW} & \pop{2}{Protocole sur 3 années prêt (profondeur), résultats à venir} & \pop{2}{\ouvert} \\
+    \midrule
+    \pop{3}{Momo} & \pop{3}{Sur-apprentissage : 2,3 fois plus d'erreur en validation, pas d'arrêt avant 3\,000 arbres} & \pop{3}{Réglage sur 3 années, arbres plus simples} & \pop{3}{\regle} \\
+    \pop{3}{Momo} & \pop{3}{Surestimation de 2022 (crise de l'énergie)} & \pop{3}{\texttt{evt\_energie} ; 2022 reste à +900 MW de biais} & \pop{3}{\partiel} \\
+    \midrule
+    \pop{4}{Maxime} & \pop{4}{Écart entraînement / validation de 405 MW} & \pop{4}{Réglage sur 3 années sans effet : il vient des changements entre années} & \pop{4}{\ouvert} \\
+    \midrule
+    \pop{5}{Tous} & \pop{5}{Météo mesurée : comparaison à RTE trop optimiste} & \pop{5}{Météo prévue pour valider ; l'entraînement reste sur la mesurée} & \pop{5}{\partiel} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{0.3em}{\tiny\color{grisTexte}Lignes Hugo, Maxime et Amine d'après leurs documents, à confirmer par eux.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{La semaine prochaine}
+  \vspace*{-0.4em}
+  \small
+  \renewcommand{\arraystretch}{1.05}
+  \begin{tabular}{L{1.7cm}L{11.4cm}}
+    \toprule
+    \pop{1}{\textbf{Hugo}} & \pop{1}{Météo prévue TIGGE sur 2014-2025, pour \textbf{entraîner aussi} sur la météo prévue} \\
+    \pop{2}{\textbf{Amine}} & \pop{2}{XGBoost : réglage de la profondeur sur 3 années ; variables en double (corrélation de Pearson) et élimination pas à pas (RFE) ; tableau de bord} \\
+    \pop{2}{\textbf{Yassine}} & \pop{2}{\textbf{Hybride} tendance + XGBoost : les arbres ne prolongent pas la baisse de la consommation} \\
+    \pop{3}{\textbf{Maxime}} & \pop{3}{CatBoost : fourchette d'incertitude (prévision basse et haute), la calibrer sur 2024 et mieux couvrir les ponts} \\
+    \pop{4}{\textbf{Momo}} & \pop{4}{LightGBM : comprendre le biais de 2022 et l'été moins bien prévu ; relancer avec la météo prévue à l'entraînement} \\
+    \midrule
+    \pop{5}{\textbf{Tous}} & \pop{5}{Comparer dans les mêmes conditions : mêmes heures, mêmes années de validation, mêmes indicateurs (MAE, RMSE, MAPE, biais)} \\
+    \pop{6}{} & \pop{6}{\alert{Test 2025 : une seule fois, à la fin, pour les trois modèles ensemble}} \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Le planning jusqu'à la soutenance}
+  \vspace*{-0.7em}
+  \centering
+  \begin{tikzpicture}[x=0.8cm,y=0.262cm,font=\scriptsize]
+    % semaines : 9/11, 16, 23, 30, 7/12, 14, 21, 28, 4/1, 11, 18, 25
+    \node[anchor=west,text=grisTexte] at (0,1) {nov.};
+    \node[anchor=west,text=grisTexte] at (3.3,1) {déc.};
+    \node[anchor=west,text=grisTexte] at (7.6,1) {janv.};
+    \foreach \s in {0,...,12} \draw[black!12] (\s,0.3) -- (\s,-24.5);
+    \draw[bleuPOWER,thick] (0,0.3) -- (12,0.3);
+    \ggroupe{Données}{0.6}{1}
+    \gtache{Base, météo, calendrier}{1.6}{0}{0.6}{ganttFait}{1}
+    \gtache{Features historiques}{2.6}{0}{2}{ganttFait}{1}
+    \gtache{Tempo (testé, retiré)}{3.6}{1}{1.6}{ganttFait}{1}
+    \gtache{Prévue Open-Meteo (2024-25)}{4.6}{1}{2.3}{ganttFait}{1}
+    \gtache{Prévue TIGGE (2014-25)}{5.6}{2}{4}{ganttCours}{1}
+    \ggroupe{Analyses exploratoires}{6.8}{2}
+    \gtache{EDA face à SHAP}{7.8}{1}{2.3}{ganttFait}{2}
+    \gtache{Corrélations (Pearson)}{8.8}{2.3}{4}{ganttVenir}{2}
+    \gtache{Valeurs extrêmes}{9.8}{2.3}{5}{ganttVenir}{2}
+    \ggroupe{Modèles}{11}{3}
+    \gtache{3 modèles, mêmes variables}{12}{0}{2.3}{ganttFait}{3}
+    \gtache{Réglage sur 3 années}{13}{1.5}{3}{ganttCours}{3}
+    \gtache{Sélection (SHAP, RFE)}{14}{1.5}{4}{ganttCours}{3}
+    \gtache{Incertitude}{15}{1}{5}{ganttCours}{3}
+    \gtache{Hybride + XGBoost}{16}{2.3}{5}{ganttVenir}{3}
+    \gtache{Entraîner en prévue}{17}{3}{7}{ganttVenir}{3}
+    \gtache{Test final 2025}{18}{10}{11}{ganttVenir}{3}
+    \ggroupe{Livrables}{19.2}{4}
+    \gtache{Tableau de bord}{20.2}{0}{11}{ganttCours}{4}
+    \gtache{Rapport}{21.2}{0}{11}{ganttCours}{4}
+    \node[anchor=west,visible on=<4->] at (-4.8,-22.2) {Comité d'orga.};
+    \fill[ganttJalon,visible on=<4->] (5,-22.2) +(0,0.5) -- +(0.2,0) -- +(0,-0.5) -- +(-0.2,0) -- cycle;
+    \node[anchor=west,visible on=<4->] at (-4.8,-23.2) {Soutenance};
+    \fill[ganttJalon,visible on=<4->] (12,-23.2) +(0,0.5) -- +(0.2,0) -- +(0,-0.5) -- +(-0.2,0) -- cycle;
+    % aujourd'hui : mercredi 25 novembre
+    \draw[orangeRTE,very thick,dashed,visible on=<5->] (2.3,0.3) -- (2.3,-24.5);
+    \node[text=orangeRTE,font=\scriptsize\bfseries,anchor=west,visible on=<5->] at (2.35,-6.8) {aujourd'hui, 25 nov.};
+    \begin{scope}[shift={(0,-26)}]
+      \fill[ganttFait] (0,-0.35) rectangle (0.5,0.35);  \node[anchor=west] at (0.55,0) {terminé};
+      \fill[ganttCours] (2.6,-0.35) rectangle (3.1,0.35); \node[anchor=west] at (3.15,0) {en cours};
+      \fill[ganttVenir] (5.2,-0.35) rectangle (5.7,0.35); \node[anchor=west] at (5.75,0) {à venir};
+      \fill[ganttJalon] (8.05,0) +(0,0.5) -- +(0.2,0) -- +(0,-0.5) -- +(-0.2,0) -- cycle; \node[anchor=west] at (8.3,0) {jalon};
+    \end{scope}
+  \end{tikzpicture}
+\end{frame}
+
+\end{document}

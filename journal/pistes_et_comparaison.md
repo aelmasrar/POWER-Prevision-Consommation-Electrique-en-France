@@ -155,3 +155,89 @@ D'après les 3 diapos XGBoost reçues (validation 2024, 8 783 heures, 17 variabl
 - **SHAP (diapos de l'équipe, CatBoost)** : cascade du 10/01/2024 à 19 h (moyenne 53,4 GW → prévision 83,9 GW, réel 85,3 GW ; `temp_moy_24h` +8,0 GW, lag 48 h +5,5 GW, température +5,3 GW). Native contre SHAP : `lag_168h` 20 % → 7,4 %, `evt_energie` 0,7 % → 5,6 % (native apprise sur 2012-2023, SHAP calculé sur 2024). Décision : SHAP pour les trois modèles.
 - **Tempo** : retiré (LightGBM 1,87 % sans, 1,85 % décalé de 48 h avec poids 0,0 %, 1,82 % « triche » du jour).
 - **Météo** : plan d'équipe = entraîner sur la météo mesurée, évaluer 2024 et 2025 sur la météo prévue la veille (Open-Meteo, archive gratuite seulement depuis 2024). Ce qui explique sans doute la mention « météo prévue » de XGBoost. Les scores LightGBM et CatBoost actuels sont encore en météo mesurée : à refaire avec la météo prévue pour une comparaison équitable.
+
+## 12. Réglage de LightGBM par validation glissante (24/11/2026)
+
+**Méthode** : chaque essai est entraîné trois fois, toujours dans l'ordre du temps : jusqu'en 2021 puis validé sur 2022, jusqu'en 2022 puis validé sur 2023, jusqu'en 2023 puis validé sur 2024. L'arrêt anticipé se fait sur l'année validée. On garde un réglage s'il améliore la **moyenne des trois années**, pas seulement 2024. 2025 n'est jamais touchée. Script : `experiences_lightgbm.py`, chiffres bruts : `resultats/experiences_lightgbm.csv`.
+
+### 12.1 Comment on arrive au réglage retenu (MAE en MW)
+
+| Étape | Réglage | 2022 | 2023 | 2024 | Moyenne | RMSE moy. | Arbres (22/23/24) |
+|---|---|---|---|---|---|---|---|
+| 0 | Référence : 63 feuilles, 50 lignes, col 0,8, pas 0,03 | 1 412 | 934 | 800 | 1 049 | 1 408 | 280 / 2 808 / **3 000** |
+| 1a | `colsample_bytree` 0,6 | 1 397 | 901 | 797 | 1 031 | 1 381 | 313 / 2 686 / 2 999 |
+| 1b | 31 feuilles, 200 lignes | 1 418 | 924 | 762 | 1 035 | 1 378 | 1 039 / 2 997 / 3 000 |
+| 1c | 31 feuilles, 100 lignes | 1 425 | 940 | 774 | 1 046 | 1 394 | |
+| 1d | pas 0,06 | 1 407 | 934 | 802 | 1 048 | 1 405 | 151 / 1 818 / 1 826 |
+| 1e | `reg_lambda` 5 | 1 406 | 954 | 801 | 1 054 | 1 412 | |
+| 2a | 1a + 1b (31, 200, col 0,6) | 1 425 | 923 | 756 | 1 034 | 1 375 | |
+| 2b | 15 feuilles, 200, col 0,6 | 1 427 | 934 | 766 | 1 042 | 1 388 | |
+| 2c | 31 feuilles, **400**, col 0,6 | 1 413 | 898 | 751 | 1 021 | 1 358 | 636 / 2 982 / 2 999 |
+| 3a | 31 feuilles, 800, col 0,6 | 1 429 | 891 | 769 | 1 030 | 1 372 | |
+| **3b** | **2c + pas 0,05 (8 000 arbres max)** | **1 390** | **905** | **764** | **1 020** | **1 358** | **869 / 2 227 / 1 895** |
+
+Lecture :
+- les deux leviers qui marchent sont **moins de variables par arbre** (1a, gagne les trois années) et **des feuilles plus grosses** (1b, gagne 2023-2024) ; ils s'additionnent (2c) ;
+- trop simple, ça se dégrade : 15 feuilles (2b) ou 800 lignes (3a) ;
+- 2c et 3b font la même moyenne. 3b est retenu car il **s'arrête avant le plafond** (1 895 arbres sur 8 000) alors que 2c bute à 3 000 ; choisir 2c pour ses 751 MW sur 2024 serait choisir sur une seule année ;
+- en 2024 avec `train_lightgbm.py` : MAE 764 MW, RMSE 1 000 MW, MAPE 1,52 %, biais −206 MW (avant 800 / 1 065 / 1,58 % / −127). Écart entraînement / validation : 2,3 fois → 1,5 fois.
+
+### 12.2 Les autres pistes (testées avec l'ancien réglage, comparées à la référence)
+
+| Piste | 2022 | 2023 | 2024 | Moyenne | Ce qu'on en retient | Décision |
+|---|---|---|---|---|---|---|
+| Référence | 1 412 | 934 | 800 | 1 049 | | |
+| Retrait `fin_annee`, `vacances_*`, `est_weekend`, `mois` | 1 428 | 950 | 817 | 1 065 | pire les trois années : ces variables servent | gardées |
+| `lag_336h` | **1 361** | 1 007 | 839 | 1 069 | aide 2022, dégrade 2023-2024 | abandonné |
+| `evt_geopolitique` | 1 412 | 1 066 | 807 | 1 095 | dégrade, comme le 17/11 | abandonné |
+| `lag_336h` + `evt_geopolitique` | 1 361 | 1 034 | 842 | 1 079 | | abandonné |
+| Degrés-jours `max(0, 15 − T)` | 1 391 | 951 | 807 | 1 050 | neutre | abandonné |
+| `sample_weight` ×2 dès 2022 | 1 412 | 961 | 802 | 1 059 | biais 2024 −96 au lieu de −127, mais MAE pire | à trancher |
+| `linear_tree` | 1 383 | 2 008 | 837 | 1 409 | arrêt à 70 arbres en 2023, instable | à trancher |
+| Sans `temp_moy_24h` / `72h` | 1 365 | 962 | 949 | 1 092 | été meilleur, tout le reste bien pire | gardées |
+
+### 12.3 Les erreurs ciblées (MAE en MW)
+
+| | Référence | Retenu (3b) | Sans températures lissées | Degrés-jours lissés à la place (avec 2c) |
+|---|---|---|---|---|
+| Juillet-août, moyenne des 3 années | 743 | 730 | **697** | **697** |
+| Hiver (déc.-févr.), moyenne des 3 années | 1 449 | **1 358** | 1 516 | 1 374 |
+| Pics > 75 GW, 2024 | 1 660 | **1 524** | 1 900 | 1 621 |
+| MAE moyenne des 3 années | 1 049 | **1 020** | 1 092 | 1 021 |
+
+- Été : les températures lissées coûtent un peu en été (743 contre 697) mais gagnent beaucoup en hiver ; on les garde. Les remplacer par des degrés-jours lissés garde l'été bon et fait la même moyenne, mais dégrade 2024 (781 contre 764).
+- Pics : ce sont les arbres plus simples qui les améliorent (1 660 → 1 524), pas `linear_tree` ni les degrés-jours.
+
+### 12.4 Restent ouverts
+- `sample_weight` et `linear_tree` n'ont été testés qu'avec l'ancien réglage.
+- Biais 2024 passé de −127 à −206 MW ; 2022 reste à environ +900 MW de biais quel que soit le réglage (la baisse de 2022 n'est pas dans l'entraînement).
+- Météo prévue 2024 : pas dans la base, à demander à Hugo (`donnees/base/meteo_prevue_*`).
+
+### 12.5 Mise à jour : `sample_weight` et `linear_tree` retestés sur le nouveau réglage (24/11/2026)
+
+| Essai (par-dessus le réglage 3b) | 2022 | 2023 | 2024 | Moyenne | Pics > 75 GW 2024 | Été (moy.) | Décision |
+|---|---|---|---|---|---|---|---|
+| Réglage 3b seul | 1 390 | 905 | 764 | 1 020 | 1 524 | 730 | |
+| `sample_weight` ×1,5 dès 2022 | 1 390 | 907 | 766 | 1 021 | 1 584 | 715 | abandonné |
+| `sample_weight` ×2 dès 2022 | 1 390 | 928 | 760 | 1 026 | 1 555 | 713 | abandonné |
+| `linear_tree`, λ 10 | 1 369 | 868 | 744 | 994 | 1 007 | 793 | |
+| **`linear_tree`, λ 100** | **1 383** | **841** | **727** | **984** | **999** | 793 | **retenu** |
+| `linear_tree`, λ 1 000 | 1 402 | 975 | 738 | 1 038 | 1 024 | 835 | |
+
+- `linear_tree` (une petite régression dans chaque feuille) gagne les trois années et divise presque par deux l'erreur sur les pics : les arbres classiques ne savent pas prédire au-dessus de ce qu'ils ont vu, les arbres linéaires si. Le premier essai (ancien réglage, λ 1) échouait parce que les petites feuilles et la pénalité faible rendaient les droites instables.
+- Contreparties : été moins bon (793 contre 730 MW) ; écart entraînement / validation 1,9 fois ; **LightGBM ne calcule pas SHAP sur des arbres linéaires** → SHAP calculé sur un jumeau sans `linear_tree` (approximation).
+- `train_lightgbm.py` en 2024 : MAE **727 MW**, RMSE **948 MW**, MAPE **1,45 %**, biais −182 MW (départ du 24/11 : 800 / 1 065 / 1,58 % / −127).
+
+### 12.6 Avec la météo prévue la veille (24/11/2026)
+
+Modèle entraîné sur la météo mesurée (≤ 2023), validé sur 2024 avec la prévision Open-Meteo de la veille (fichier de Hugo). Script : `evaluer_meteo_prevue.py`. Mêmes 8 286 heures pour toutes les lignes.
+
+| Validation 2024 | MAE | RMSE | MAPE | Biais |
+|---|---|---|---|---|
+| LightGBM, météo mesurée (optimiste) | 711 MW | 930 MW | 1,45 % | −210 MW |
+| **LightGBM, météo prévue la veille** | **761 MW** | **997 MW** | **1,55 %** | −171 MW |
+| RTE J-1 | 1 382 MW | 1 703 MW | 2,84 % | −1 109 MW |
+
+- La météo prévue coûte environ 50 MW de MAE (+7 %) ; l'écart avec RTE reste presque du simple au double. La prévision de température est bonne : 0,48 °C d'erreur moyenne (0,56 °C en hiver).
+- Le coût est surtout au printemps (754 → 844 MW) et en automne (619 → 697 MW) ; presque rien en hiver et en été.
+- **Limite** : la météo prévue manque du 1er au 19 janvier 2024 (444 h), donc la vague de froid du 8-15 janvier n'est pas dans ce score. Les scores de cette section (711 MW en mesurée) ne sont pas directement comparables aux 727 MW de la section 12.5, calculés sur 8 783 heures.

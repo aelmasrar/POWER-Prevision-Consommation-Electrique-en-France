@@ -231,3 +231,282 @@
 **Chiffres** : aucun.
 
 **Suite** : rien.
+
+## 2026-11-24 : plan d'amélioration de LightGBM et validation glissante
+
+- **Objectif** : décider de la suite des essais LightGBM, et d'une méthode pour ne pas sur-régler sur la seule année 2024.
+- **Ce qui a été fait** : décision de mettre en place une validation glissante sur trois plis (entraînement jusqu'en 2021 / validation 2022, jusqu'en 2022 / validation 2023, jusqu'en 2023 / validation 2024), avec arrêt anticipé sur l'année de validation de chaque pli. Un réglage n'est gardé que s'il améliore la moyenne et, si possible, chacune des trois années. 2025 reste intouchée. Essais prévus, dans l'ordre :
+  1. `lag_336h` et `evt_geopolitique` (utilisés par CatBoost) ;
+  2. retrouver un arrêt anticipé (plus d'arbres ou `learning_rate` plus haut) ;
+  3. régularisation : `num_leaves` 31, `min_child_samples` 100 à 200, `reg_lambda` 1 à 10, `colsample_bytree` 0,6 ;
+  4. retrait des variables au gain quasi nul (`fin_annee`, `vacances_zone_a/b/c`, `est_weekend`, `mois`) ;
+  5. comprendre la dégradation d'août et de la semaine de juillet depuis les températures lissées ;
+  6. `sample_weight` pour donner plus de poids aux années récentes (biais depuis 2022) ;
+  7. pics au-dessus de 75 GW : `linear_tree=True` et degrés-jours de chauffage `max(0, 15 − T)`.
+- **Résultat** : plan décidé, rien d'entraîné à ce stade. L'évaluation de 2024 sur la météo prévue attend la base avec la météo prévue, qui doit être fournie.
+- **Chiffres** : point de départ, validation 2024 : MAE 800 MW, RMSE 1 065 MW, MAPE 1,58 %, biais −127 MW.
+- **Suite** : ajouter la validation glissante au script, mesurer la référence sur les trois plis, puis faire les essais 1 à 7.
+
+## 2026-11-24 : validation glissante, référence et premier tour d'essais
+
+- **Objectif** : mesurer la référence LightGBM sur trois années de validation, puis tester un à un les essais 1 à 7 du plan.
+- **Ce qui a été fait** : nouveau script `experiences_lightgbm.py` (réutilise `charger`, `preparer`, `scores` et `PARAMS` de `train_lightgbm.py`). Plis : ≤ 2021 / 2022, ≤ 2022 / 2023, ≤ 2023 / 2024, arrêt anticipé (100 arbres) sur l'année validée, scores sur les heures où la prévision RTE existe. Résultats dans `resultats/experiences_lightgbm.csv`. Base copiée en local (pickle dans le dossier temporaire) pour ne pas relire Neon à chaque essai. Sans le suivi de l'entraînement à chaque arbre, un pli prend moins d'une minute (au lieu d'une douzaine).
+- **Résultat** : Partiel. Le pli 2024 redonne exactement les chiffres de `train_lightgbm.py` (800 / 1 065 MW). 2022 est de loin l'année la plus dure : biais +881 MW, arrêt à 280 arbres (la baisse de 2022 n'est pas dans l'entraînement). Deux réglages gagnent : `colsample_bytree` 0,6 (gagne sur les trois années) et `num_leaves` 31 + `min_child_samples` 200 (gagne 2023 et 2024, perd 6 MW sur 2022). Tout le reste est neutre ou pire.
+- **Chiffres** (MAE en MW, 2022 / 2023 / 2024 / moyenne ; RMSE moyenne) :
+  - référence : 1 412 / 934 / 800 / 1 049 ; RMSE 1 408
+  - `colsample_bytree` 0,6 : 1 397 / 901 / 797 / 1 032 ; RMSE 1 381
+  - `num_leaves` 31, `min_child_samples` 200 : 1 418 / 924 / 762 / 1 035 ; RMSE 1 378 (2024 : RMSE 997, MAPE 1,5 %)
+  - `num_leaves` 31, `min_child_samples` 100 : 1 425 / 940 / 774 / 1 046
+  - `learning_rate` 0,06 (6 000 arbres max) : 1 407 / 934 / 802 / 1 048 ; arrêt retrouvé (151 / 1 818 / 1 826 arbres)
+  - degrés-jours de chauffage : 1 391 / 951 / 807 / 1 050
+  - `reg_lambda` 5 : 1 406 / 954 / 801 / 1 054
+  - `sample_weight` ×2 dès 2022 : 1 412 / 961 / 802 / 1 058 ; biais 2024 −96 au lieu de −127, mais MAE moins bonne
+  - retrait de `fin_annee`, `vacances_zone_a/b/c`, `est_weekend`, `mois` : 1 428 / 950 / 817 / 1 065 → ces variables servent, on les garde
+  - `lag_336h` : 1 361 / 1 007 / 839 / 1 069 → aide 2022, dégrade 2023 et 2024
+  - `evt_geopolitique` : 1 412 / 1 066 / 807 / 1 095 → dégrade, comme le 17/11
+  - `lag_336h` + `evt_geopolitique` : 1 361 / 1 034 / 842 / 1 079
+  - `linear_tree` : 1 383 / 2 008 / 837 / 1 409 → arrêt à 70 arbres en 2023, inutilisable en l'état
+  - Pics > 75 GW en 2024 : référence 1 660 MW, `num_leaves` 31 + 200 → 1 429, degrés-jours 1 603, `linear_tree` 1 529.
+- **Suite** : combiner `colsample_bytree` 0,6 et `num_leaves` 31 + `min_child_samples` 200 (variantes 400, 15 feuilles, `learning_rate` 0,05) ; essai sans `temp_moy_24h` / `72h` pour l'été. Abandonnés : `lag_336h`, `evt_geopolitique`, retrait des variables, `linear_tree`, `reg_lambda`, `sample_weight` simple.
+
+## 2026-11-24 : deuxième tour, combinaison des réglages gagnants et été
+
+- **Objectif** : combiner `colsample_bytree` 0,6 et des arbres plus simples ; voir si les températures lissées expliquent la dégradation de l'été.
+- **Ce qui a été fait** : `experiences_lightgbm.py combo combo_400 combo_15 combo_lr005 sans_temp_lisse`, mêmes trois plis.
+- **Résultat** : Marche. `num_leaves` 31 + `min_child_samples` 400 + `colsample_bytree` 0,6 est le meilleur : il gagne 2023 et 2024 et égale 2022. Les arbres à 15 feuilles sont moins bons. Sans températures lissées, l'été est meilleur en moyenne des trois années mais tout le reste est bien pire : on les garde.
+- **Chiffres** (MAE en MW, 2022 / 2023 / 2024 / moyenne ; RMSE moyenne) :
+  - référence : 1 412 / 934 / 800 / 1 049 ; RMSE 1 408
+  - `combo_400` (31 feuilles, 400, col 0,6) : 1 413 / 898 / 751 / 1 021 ; RMSE 1 358. En 2024 : RMSE 987, MAPE 1,50 %, biais −195 MW, pics > 75 GW 1 530 MW. Arbres 636 / 2 982 / 2 999 (toujours au plafond en 2023-2024).
+  - `combo_lr005` (31, 200, col 0,6, pas 0,05) : 1 404 / 934 / 751 / 1 030 ; arrêt retrouvé (283 / 2 538 / 2 608)
+  - `combo` (31, 200, col 0,6) : 1 425 / 923 / 756 / 1 035
+  - `combo_15` (15 feuilles) : 1 427 / 934 / 766 / 1 042
+  - `sans_temp_lisse` : 1 365 / 962 / 949 / 1 092. MAE juillet-août moyenne sur les trois années 697 contre 743 pour la référence, mais 620 contre 612 en 2024 ; hiver 1 516 contre 1 449.
+- **Suite** : troisième tour autour de `combo_400` (`min_child_samples` 800, pas 0,05, degrés-jours lissés à la place des températures lissées pour ne lisser que le froid).
+
+## 2026-11-24 : troisième tour et choix du nouveau réglage
+
+- **Objectif** : affiner autour de `combo_400` et choisir le réglage à garder dans `train_lightgbm.py`.
+- **Ce qui a été fait** : `experiences_lightgbm.py combo_800 combo_400_lr005 combo_400_dj`. Puis `PARAMS` de `train_lightgbm.py` remplacé par `combo_400_lr005` : `n_estimators` 8000, `learning_rate` 0,05, `num_leaves` 31, `min_child_samples` 400, `colsample_bytree` 0,6 (le reste inchangé). Commentaire ajouté dans `experiences_lightgbm.py` : l'essai `reference` désigne désormais ce nouveau réglage.
+- **Résultat** : Marche. `combo_400` (pas 0,03) et `combo_400_lr005` font la même moyenne ; choix du pas 0,05 parce qu'il retrouve un vrai arrêt anticipé (point 2 du plan) sans perdre en moyenne. Le choix n'a pas été fait sur 2024 seule, où le pas 0,03 est un peu meilleur (751 contre 764 MW). `min_child_samples` 800 est trop. Les degrés-jours lissés à la place des températures lissées améliorent l'été (697 contre 758 MW en moyenne) mais dégradent 2024 : non retenus.
+- **Chiffres** (MAE en MW, 2022 / 2023 / 2024 / moyenne ; RMSE moyenne ; arbres) :
+  - ancienne référence : 1 412 / 934 / 800 / 1 049 ; RMSE 1 408 ; 280 / 2 808 / 3 000
+  - `combo_400` : 1 413 / 898 / 751 / 1 021 ; RMSE 1 358 ; 636 / 2 982 / 2 999
+  - `combo_400_lr005` (retenu) : 1 390 / 905 / 764 / 1 020 ; RMSE 1 358 ; 869 / 2 227 / 1 895 sur 8 000. En 2024 : RMSE 1 000, MAPE 1,52 %, biais −206 MW, pics > 75 GW 1 524 MW.
+  - `combo_800` : 1 429 / 891 / 769 / 1 030
+  - `combo_400_dj` : 1 396 / 886 / 781 / 1 021 ; été 697
+- **Suite** : relancer `train_lightgbm.py` pour les figures avec le nouveau réglage. Points ouverts : le biais 2024 est passé de −127 à −206 MW (plus de sous-estimation) ; 2022 reste à +900 MW de biais quel que soit le réglage ; été toujours meilleur sans lissage. Météo prévue 2024 : en attente de la base.
+
+## 2026-11-24 : réentraînement de train_lightgbm.py avec le nouveau réglage
+
+- **Objectif** : vérifier le nouveau réglage dans le script officiel et régénérer les figures.
+- **Ce qui a été fait** : `train_lightgbm.main()` sur la base locale (même contenu que Neon), entraînement ≤ 2023, validation 2024, six figures réécrites dans `figures/lightgbm_*.png`.
+- **Résultat** : Marche. Mêmes chiffres que le pli 2024 de la validation glissante. Arrêt anticipé retrouvé à 1 895 arbres. L'écart entraînement / validation passe de 2,3 fois à 1,5 fois.
+- **Chiffres** (validation 2024, 8 783 heures communes) : LightGBM MAE 764 MW, RMSE 1 000 MW, R² 0,9900, MAPE 1,52 %, biais −206 MW (avant : 800 / 1 065 / 1,58 % / −127). RTE J-1 : 1 428 / 1 766 / 2,86 % / −1 146. RMSE sur l'entraînement 646 MW (avant 542). SHAP par famille : passé 31,5 %, calendrier 30,4 %, météo 28,3 %, événements 9,7 %.
+- **Suite** : mettre à jour la présentation si besoin ; creuser le biais négatif 2024 et le biais positif 2022 ; évaluation sur météo prévue quand la base sera fournie.
+
+## 2026-11-24 : recherche de la météo prévue 2024 dans la base
+
+- **Objectif** : vérifier si la météo prévue la veille pour 2024 a été ajoutée à la base Neon, pour évaluer LightGBM dessus.
+- **Ce qui a été fait** : liste des tables et des colonnes de la base (schéma `public`), couverture de la table `meteo` par année, définition de la vue `v_base_modele`, recherche de fichiers locaux et des derniers commits.
+- **Résultat** : Ne marche pas : la météo prévue n'est pas dans la base. Tables : `calendrier`, `conso_nettoyee`, `conso_rte`, `evenement`, `meteo`, `production_filiere`, `region`, `tempo_jour` et la vue `v_base_modele`. `meteo` n'a qu'une série (`code_region` = FR, une ligne par heure, sans colonne de source) et la vue la joint comme météo mesurée. Le script de Hugo `code/donnees/10_meteo_prevue.py` (commit 4d0d921 du 17/11) télécharge la prévision de la veille depuis Open-Meteo pour 2024-2025, mais écrit dans `donnees/base/meteo_prevue_horaire.parquet` et `meteo_prevue_fr_horaire.csv` (hors Git), pas dans la base. Ces fichiers n'existent pas sur mon poste.
+- **Chiffres** : `meteo` : 8 784 lignes en 2024, 8 760 en 2025, aucune table de prévision.
+- **Suite** : demander à Hugo ses fichiers `donnees/base/meteo_prevue_*`, ou lancer `10_meteo_prevue.py` en local (téléchargement Open-Meteo gratuit).
+
+## 2026-11-24 : le sur-apprentissage a-t-il baissé, et grâce à quoi ?
+
+- **Objectif** : vérifier que le nouveau réglage réduit bien le sur-apprentissage, et clarifier le rôle de la validation sur 3 années.
+- **Ce qui a été fait** : relecture des chiffres déjà notés (entrées du 17/11 et du 24/11), aucun nouvel entraînement.
+- **Résultat** : Marche. Le sur-apprentissage a baissé. Précision importante : ce ne sont **pas les 3 années de validation qui le réduisent directement**. Ce sont les **réglages** (arbres de 31 feuilles, au moins 400 lignes par feuille, 60 % des variables par arbre). La validation glissante sur 2022, 2023 et 2024 sert à **choisir ces réglages de façon fiable**, en évitant un réglage qui ne serait bon que sur 2024 par chance (cas du pas 0,03, un peu meilleur sur 2024 seule mais pas en moyenne).
+- **Chiffres** :
+  - Ancien réglage : RMSE entraînement 402 MW, validation 2024 1 065 MW, écart ×2,6 ; pas d'arrêt anticipé (3 000 arbres sur 3 000).
+  - Nouveau réglage : RMSE entraînement 646 MW, validation 2024 1 000 MW, écart ×1,5 ; arrêt anticipé à 1 895 arbres.
+  - MAE moyenne sur les 3 années de validation : 1 049 → 1 020 MW.
+  - L'entrée précédente parle d'un écart de « 2,3 fois » avant ; avec 402 / 1 065 MW on trouve plutôt ×2,6.
+- **Suite** : un écart de ×1,5 reste normal ; régler plus fort (`min_child_samples` 800) dégrade déjà le score, donc pas de régularisation supplémentaire pour l'instant.
+
+## 2026-11-24 : sur-apprentissage sur les 3 années de validation (figure 05b)
+
+- **Objectif** : vérifier sur les 3 années de validation, et pas seulement sur 2024, que le nouveau réglage réduit le sur-apprentissage.
+- **Ce qui a été fait** : pour chaque pli de la validation glissante (≤ 2021 → 2022, ≤ 2022 → 2023, ≤ 2023 → 2024), entraînement avec l'ancien réglage (3000 arbres, pas 0,03, 63 feuilles, 50 lignes, colsample 0,8) et le nouveau (`PARAMS` actuel), mêmes 29 variables, early stopping sur l'année de validation. RMSE validation suivie à chaque arbre ; RMSE entraînement calculée après coup tous les 50 arbres sur 20 000 heures tirées au hasard (pour aller vite). Figure `figures/lightgbm_05b_apprentissage_3ans.png` (en plus de la figure 05 officielle, qui reste sur 2024) ; tableau `resultats/sur_apprentissage_3ans.csv`. Script dans le scratchpad de la session, pas dans le dépôt.
+- **Résultat** : Partiel. Le sur-apprentissage baisse nettement en 2023 et 2024, mais pas en 2022.
+  - 2023 et 2024 : avec le nouveau réglage, la courbe d'entraînement descend moins, la validation est plus basse, et l'arrêt anticipé se déclenche avant le maximum.
+  - 2022 : les deux réglages font pareil en validation (≈ 1 890 MW) ; l'écart augmente même (×1,91 → ×2,39), car l'ancien réglage s'arrêtait très tôt (280 arbres). Le problème de 2022 n'est pas du sur-apprentissage : c'est le changement de régime (crise de l'énergie) que le modèle ne peut pas connaître avec un entraînement ≤ 2021 (biais +900 MW).
+- **Chiffres** (RMSE en MW, au point d'arrêt ; écart = validation / entraînement) :
+  - 2022 : ancien 998 / 1 905, ×1,91, 280 arbres ; nouveau 789 / 1 885, ×2,39, 869 arbres.
+  - 2023 : ancien 403 / 1 255, ×3,12, 2 808 arbres ; nouveau 612 / 1 189, ×1,94, 2 227 arbres.
+  - 2024 : ancien 403 / 1 065, ×2,64, 3 000 arbres (pas d'arrêt) ; nouveau 644 / 1 000, ×1,55, 1 895 arbres.
+  - Confirme le ×2,6 (et non ×2,3) pour l'ancien réglage en 2024.
+- **Suite** : présenter le sur-apprentissage avec 2023 et 2024 ; traiter 2022 à part, comme un problème de changement de régime (lien avec la piste `sample_weight` et `evt_energie`), pas de réglage.
+
+## 2026-11-24 : sample_weight et linear_tree retestés sur le nouveau réglage
+
+- **Objectif** : trancher `sample_weight` et `linear_tree`, testés jusqu'ici seulement avec l'ancien réglage.
+- **Ce qui a été fait** : `experiences_lightgbm.py v2_reference v2_poids15 v2_poids2 v2_linear10 v2_linear100`, puis `v2_linear1000`, tous par-dessus le `PARAMS` retenu (31 feuilles, 400 lignes, colsample 0,6, pas 0,05). `poids()` prend maintenant un facteur (années ≥ 2022 pèsent 1,5 ou 2 fois). Puis `linear_tree=True, linear_lambda=100` ajouté à `PARAMS` dans `train_lightgbm.py` et script relancé. Erreur au premier lancement : « Predicting SHAP feature contributions is not implemented for linear trees ». Correction : SHAP calculé sur un jumeau entraîné avec les mêmes réglages sans `linear_tree` (approximation, signalée à l'écran).
+- **Résultat** : Marche pour `linear_tree` (λ 100), qui gagne les trois années et surtout les pics. Ne marche pas pour `sample_weight` : neutre (1,5) ou pire (2) en moyenne → abandonné. Avec λ 1 000, 2023 se dégrade fortement : 100 est le bon compromis. Contreparties de `linear_tree` : été moins bon (793 contre 730 MW en moyenne), écart entraînement / validation remonté à 1,9 fois (503 contre 948 MW), et SHAP seulement approché.
+- **Chiffres** (MAE en MW, 2022 / 2023 / 2024 / moyenne ; RMSE moyenne ; pics > 75 GW 2024) :
+  - `v2_reference` : 1 390 / 905 / 764 / 1 020 ; 1 358 ; 1 524
+  - `v2_poids15` : 1 390 / 907 / 766 / 1 021 ; 1 367 ; 1 584
+  - `v2_poids2` : 1 390 / 928 / 760 / 1 026 ; 1 376 ; 1 555
+  - `v2_linear10` : 1 369 / 868 / 744 / 994 ; 1 318 ; 1 007
+  - `v2_linear100` (retenu) : 1 383 / 841 / 727 / 984 ; 1 302 ; 999. Arbres 141 / 893 / 1 832.
+  - `v2_linear1000` : 1 402 / 975 / 738 / 1 038 ; 1 359 ; 1 024
+  - `train_lightgbm.py`, validation 2024 : MAE 727 MW, RMSE 948 MW, R² 0,9910, MAPE 1,45 %, biais −182 MW, arrêt à 1 832 arbres. SHAP (jumeau) par famille : passé 31,5 %, calendrier 30,4 %, météo 28,3 %, événements 9,7 %.
+- **Suite** : décider avec l'équipe si un SHAP approché (jumeau) est acceptable pour la comparaison commune. Été à surveiller. Météo prévue : demandée à Hugo.
+
+## 2026-11-24 : SHAP impossible avec linear_tree, que vaut le « jumeau » ?
+
+- **Objectif** : mesurer l'erreur de l'approximation SHAP par un modèle jumeau (mêmes réglages sans `linear_tree`), puisque LightGBM ne calcule pas SHAP sur un modèle `linear_tree`. Garder un comparatif LightGBM avec et sans `linear_tree`.
+- **Difficulté rencontrée** : passer à `linear_tree` a fait **perdre SHAP**. LightGBM renvoie « Predicting SHAP feature contributions is not implemented for linear trees » : chaque feuille contient une petite régression, et le calcul rapide TreeSHAP ne sait pas la répartir entre les variables. Contournement : SHAP sur un jumeau sans `linear_tree` (approximation).
+- **Ce qui a été fait** : sur la validation 2024 (8 783 h), entraînement du vrai modèle (`PARAMS` actuel, avec `linear_tree`, λ 100) et du jumeau. Comparaison de trois importances en % du total : SHAP du jumeau, permutation sur le jumeau, permutation sur le vrai modèle (on mélange une variable au hasard, 3 fois, et on mesure la hausse de la MAE). La permutation marche sur n'importe quel modèle, donc sur le vrai.
+- **Résultat** : Partiel. L'ordre des variables est presque le même entre jumeau et vrai modèle (corrélation des rangs 0,97). Mais les parts diffèrent : avec `linear_tree`, la **météo pèse plus** et `lag_168h` beaucoup moins. C'est logique : les formules des feuilles utilisent surtout la température. Le jumeau sous-estime donc la météo et surestime le passé de la conso.
+  - Limite de la permutation : `evt_energie` vaut 1 toute l'année 2024, le mélanger ne change rien, donc elle reçoit 0 % alors qu'elle compte (SHAP du jumeau lui donne 9,7 %).
+- **Chiffres** :
+  - Par famille (SHAP jumeau / permutation jumeau / permutation vrai modèle, %) : passé de la conso 31,5 / 33,8 / **27,7** ; calendrier 30,4 / 35,9 / 36,6 ; météo 28,3 / 30,3 / **35,7** ; événements 9,7 / 0 / 0.
+  - Par variable (permutation jumeau → vrai, %) : temp_moy_24h 15,0 → 18,7 ; temperature_c 8,6 → 10,5 ; lag_168h 14,8 → 7,9 ; heure 18,3 → 17,7 ; lag_48h 17,8 → 17,5.
+  - Comparatif à garder dans les tableaux, validation 2024 : LightGBM sans `linear_tree` MAPE 1,52 %, MAE 764 MW, RMSE 1 000 MW, pics > 75 GW 1 524 MW ; avec `linear_tree` MAPE 1,45 %, MAE 727 MW, RMSE 948 MW, pics 999 MW. `linear_tree` est propre à LightGBM (pas d'équivalent direct dans XGBoost ni CatBoost ; `gblinear` de XGBoost est autre chose).
+- **Suite** : dans la présentation, montrer les deux lignes LightGBM et dire que `linear_tree` est une option propre à LightGBM. Pour l'importance : présenter le SHAP du jumeau en le signalant comme approché, et ajouter la permutation du vrai modèle (qui montre que la météo pèse en réalité davantage). Option si besoin : SHAP générique (`shap.PermutationExplainer`) sur ~2 000 h pour un SHAP exact du vrai modèle.
+
+## 2026-11-24 : LightGBM évalué sur 2024 avec la météo prévue la veille
+
+- **Objectif** : comparer LightGBM à RTE à armes égales, avec la météo prévue la veille au lieu de la météo mesurée.
+- **Ce qui a été fait** : fichier de Hugo `meteo_prevue_horaire.parquet` (Open-Meteo, prévision de la veille, 2024-2025, régions + FR) copié dans `donnees/base/` (ignoré par Git). `pyarrow` installé dans le venv pour lire le parquet. Nouveau script `evaluer_meteo_prevue.py` : entraînement ≤ 2023 sur météo mesurée (réglage actuel, arbres linéaires), puis validation 2024 avec les six variables météo remplacées par la prévue (série FR) ; `temp_moy_24h` / `72h` recalculées sur la série mesurée jusqu'à fin 2023 puis prévue. Modèle A : arrêt anticipé sur 2024 mesurée ; modèle B : arrêt anticipé sur 2024 prévue. Scores sur les mêmes heures pour tous.
+- **Résultat** : Marche. Passer à la météo prévue coûte 50 MW de MAE, et LightGBM reste presque deux fois meilleur que RTE. L'arrêt anticipé sur la prévue (B) ne change rien. Limite importante : la météo prévue manque du 1er au 19 janvier 2024 à midi (444 h), c'est-à-dire la vague de froid du 8-15 janvier, notre pire période : l'hiver est donc évalué sans elle.
+- **Chiffres** :
+  - Erreur de la prévision météo (France 2024, MAE / biais) : température 0,48 °C / −0,10 (hiver 0,56 °C), humidité 2,54 % / −0,74, vent 0,63 m/s / −0,61, rayonnement 14,9 W/m² / +5,9, ensoleillement 6,6 min / +6,0, précipitations 0,08 mm.
+  - Validation 2024, 8 286 heures communes : A météo mesurée MAE 711 / RMSE 930 / MAPE 1,45 % / biais −210 ; A météo prévue 761 / 997 / 1,55 % / −171 ; B météo prévue 761 / 999 / 1,55 % / −170 (arrêt 1 530 arbres contre 1 832) ; RTE J-1 1 382 / 1 703 / 2,84 % / −1 109.
+  - MAE par saison (A, mesurée / prévue / RTE) : hiver 960 / 964 / 1 632 ; printemps 754 / 844 / 1 553 ; été 569 / 586 / 1 155 ; automne 619 / 697 / 1 247.
+- **Suite** : utiliser « A, météo prévue » comme score honnête face à RTE dans la présentation. Demander à Hugo si le trou du 1er au 19 janvier 2024 peut être comblé (autre modèle Open-Meteo). Faire la même évaluation pour CatBoost et XGBoost.
+
+## 2026-11-24 : diapos « LightGBM : moins de sur-apprentissage »
+
+- **Objectif** : préparer la présentation du 25/11 sur la validation glissante, le réglage de LightGBM et le score en météo prévue.
+- **Ce qui a été fait** : `Présentation/reglage_lightgbm/reglage_lightgbm.tex` (Beamer, même style que la présentation à trois modèles, apparitions progressives), compilé avec tectonic. 9 diapos : titre ; le problème ; la validation glissante (schéma des trois plis) ; le réglage pas à pas ; les autres pistes ; les arbres linéaires ; résultat 2024 ; le score en météo prévue face à RTE ; à retenir et la suite. Chiffres repris de `journal/pistes_et_comparaison.md`, section 12.
+- **Résultat** : Marche. 9 diapos (46 étapes), vérifiées visuellement ; débordements corrigés (tableau du réglage, diapo des arbres linéaires, signe degré). Reste un débordement de 2 pt invisible.
+- **Chiffres** : aucun nouveau.
+- **Suite** : présenter le 25/11 ; commit à décider.
+
+## 2026-11-24 : présentation raccourcie, récap du projet et problèmes de chacun
+
+- **Objectif** : réduire la présentation à l'essentiel (quatre autres personnes présentent aussi) et ajouter un récap du projet et un bilan des problèmes.
+- **Ce qui a été fait** : `Présentation/reglage_lightgbm/reglage_lightgbm.tex` réécrit, de 9 à 6 diapos : titre ; « Le projet en un schéma » (sources → base PostgreSQL → LightGBM Momo, CatBoost Maxime, XGBoost Yassine → tableau de bord Amine, météo prévue Open-Meteo pour évaluer les trois modèles, règles communes) ; « Les problèmes rencontrés » (tableau qui / problème / ce qu'on a fait / état réglé, en partie, ouvert) ; LightGBM sur trois années ; ce qui a été testé ; LightGBM face à RTE en météo prévue. Problèmes repris de `journal/hugo.md`, de ce journal et des diapos du 18/11 ; lignes Maxime et Yassine marquées « à confirmer par eux ». Amine n'a pas de ligne (aucun problème connu).
+- **Résultat** : Marche. 6 diapos (24 étapes), compilées et vérifiées visuellement.
+- **Chiffres** : aucun nouveau.
+- **Suite** : faire confirmer ou compléter les lignes de Maxime, Yassine et Amine avant la présentation.
+
+## 2026-11-25 : diapos des collègues intégrées à la présentation
+
+- **Objectif** : ajouter les diapos de Yassine (série temporelle, XGBoost, hybride), Maxime (EDA contre SHAP, fourchette d'incertitude CatBoost) et Hugo (météo prévue, interpolation 6 h) avant la partie LightGBM, dans un ordre logique.
+- **Ce qui a été fait** : PDF reçus copiés dans `Présentation/reglage_lightgbm/collegues/` ; chaque page incluse en pleine page par une macro `\diapo` (ancien numéro « n / N » masqué, numéro du deck ajouté). Ordre : titre ; schéma du projet ; le problème (série temporelle) ; les variables (EDA contre SHAP) ; la météo prévue (sources, interpolation 6 h) ; les modèles (XGBoost contre régression, hybride, fourchette CatBoost, puis les 3 diapos LightGBM) ; bilan des problèmes, déplacé en dernière diapo. Schéma : source « Open-Meteo, TIGGE », mention que la météo prévue servira bientôt aussi à l'entraînement. Tableau des problèmes mis à jour d'après leurs diapos : Hugo (TIGGE depuis 2006, en cours), Maxime (fourchette 57 % → 79,8 %, ponts 24 %, en partie), Yassine (hybride, biais +838 → −142 MW, réglé).
+- **Résultat** : Marche. 13 diapos (31 étapes), compilées et vérifiées visuellement. Deux points à signaler à l'équipe : la diapo d'incertitude CatBoost donne des scores sur le test 2025 (règle : 2025 une seule fois, à la toute fin) ; la nouvelle stratégie de Hugo (météo prévue aussi à l'entraînement, 2014-2025) changera les scores LightGBM, aujourd'hui entraînés sur la météo mesurée.
+- **Chiffres** : aucun nouveau.
+- **Suite** : faire confirmer les lignes du tableau des problèmes par Hugo, Maxime et Yassine ; relancer LightGBM quand la météo prévue TIGGE sera dans la base.
+
+## 2026-11-25 : météo prévue chargée dans la base Neon
+
+- **Objectif** : mettre dans la base commune la météo prévue la veille utilisée pour évaluer LightGBM, pour que toute l'équipe utilise la même.
+- **Ce qui a été fait** : nouvelle table `meteo_prevue` (`heure_utc`, `code_region` avec clé étrangère vers `region`, les six colonnes météo de `meteo`, `source`, clé primaire `heure_utc, code_region`, commentaire de table). Chargement depuis `donnees/base/meteo_prevue_horaire.parquet` (fichier de Hugo, Open-Meteo, prévision de la veille), série France seulement (la table `region` ne contient que FR), heures entièrement vides retirées. Script : `code/donnees/11_charger_meteo_prevue.py`. Aucune autre table ni la vue `v_base_modele` n'ont été modifiées.
+- **Résultat** : Marche.
+- **Chiffres** : 17 101 lignes, du 2024-01-19 11:00 UTC au 2025-12-31 23:00 UTC (8 341 en 2024, 8 760 en 2025) ; une heure sans température ; erreur moyenne de température contre `meteo` en 2024 : 0,48 °C (même valeur que dans `evaluer_meteo_prevue.py`).
+- **Suite** : prévenir l'équipe ; `evaluer_meteo_prevue.py` lit encore le fichier parquet, il pourra lire la table ; la météo TIGGE de Hugo (2014-2025) pourra aller dans la même table avec une autre `source`.
+
+## 2026-11-25 : présentation réorganisée autour des trois modèles
+
+- **Objectif** : présenter l'avancée des trois modèles (et pas seulement LightGBM) maintenant que tous ont la météo prévue, et deux le réglage sur 3 années.
+- **Ce qui a été fait** : documents reçus (CatBoost « météo prévue et réglage sur 3 ans » de Maxime, deux PDF XGBoost de Yassine) copiés dans `Présentation/reglage_lightgbm/collegues/`. `reglage_lightgbm.tex` réorganisé, 16 diapos (52 étapes) : titre ; schéma ; le problème et les données (série temporelle, EDA contre SHAP, météo prévue ×2) ; la démarche commune (tableau des trois étapes par modèle : variables harmonisées, météo prévue, réglage sur 3 années) ; étape 2 (coût de la météo prévue) ; étape 3 (réglage sur 3 années) ; résultats 2024 en météo prévue ; ce que chaque modèle apporte (XGBoost contre régression et hybride, fourchette CatBoost, arbres linéaires LightGBM) ; bilan des problèmes ; la suite. Les 3 diapos centrées LightGBM ont été retirées ou fondues dans les diapos communes.
+- **Résultat** : Marche, compilé et vérifié visuellement. Points à signaler : XGBoost n'a pas encore fait le réglage sur 3 années (plan seulement, 3 000 arbres sans arrêt) ; le document CatBoost donne encore un score sur le test 2025 et garde Tempo dans ses 37 variables ; les heures comparées diffèrent de quelques dizaines selon le modèle (8 286 LightGBM, 8 339 CatBoost, non précisé pour XGBoost) ; XGBoost valide sur 2021-2023, LightGBM et CatBoost sur 2022-2024.
+- **Chiffres** (repris des documents, validation 2024) :
+  - RMSE météo mesurée → prévue : XGBoost 1 043 → 1 112 MW (+6,6 %) ; LightGBM 930 → 997 (+7,2 %) ; CatBoost 955 → 1 010 (+5,8 %, réglages v1).
+  - Météo prévue : XGBoost MAE 832, RMSE 1 112, MAPE 1,68 % ; CatBoost (réglage retenu) RMSE 1 014, MAPE 1,58 % ; LightGBM MAE 761, RMSE 997, MAPE 1,55 % ; RTE MAE 1 382, RMSE 1 703, MAPE 2,84 %. Gain de RMSE sur RTE : 35 % (XGBoost) à 41 % (LightGBM).
+  - Réglage sur 3 années : LightGBM MAE moyenne 1 049 → 984 MW ; CatBoost 9 réglages entre 2,20 et 2,28 % de MAPE (bruit).
+  - XGBoost harmonisé (29 variables, météo mesurée) : MAE 1 248 → 821 MW, biais +824 → −173 MW.
+- **Suite** : faire valider les chiffres par Maxime et Yassine ; aligner heures, années de validation et indicateurs pour la comparaison finale ; test 2025 une seule fois à la fin.
+
+## 2026-11-25 : diapo « La semaine prochaine », hybride et statut XGBoost
+
+- **Objectif** : ajouter le programme de la semaine prochaine et corriger deux points signalés par Yassine.
+- **Ce qui a été fait** : diapo « La suite » remplacée par « La semaine prochaine » (tableau par personne : Hugo TIGGE 2014-2025 pour l'entraînement ; Yassine résultats du réglage de la profondeur sur 3 années, hybride tendance + XGBoost, sélection des variables ; Maxime fourchette sur les ponts ; Momo biais 2022 et été, relance avec météo prévue à l'entraînement ; Amine tableau de bord avec fourchette ; tous : mêmes conditions de comparaison, test 2025 une seule fois). Diapo « Pourquoi l'hybride » de Yassine retirée (l'hybride est une idée pour la semaine prochaine, d'après lui). Statut XGBoost du réglage sur 3 années : « prévu » remplacé par « protocole prêt (2021-2023), résultats à venir » dans le tableau de la démarche, l'étape 3, les résultats et le bilan : sa diapo 7 décrit le protocole (plis 2021-2023, profondeur 3 à 10) mais ne donne pas de résultat.
+- **Résultat** : Marche. 15 diapos (53 étapes), compilées et vérifiées.
+- **Chiffres** : aucun nouveau.
+- **Suite** : ajouter les résultats du réglage XGBoost si Yassine les a.
+
+## 2026-11-25 : diapo « Étape 3 » dans une seule unité
+
+- **Objectif** : rendre comparables les résultats du réglage sur 3 années (LightGBM était en MAE, CatBoost en MAPE).
+- **Ce qui a été fait** : colonne « Résultat » de la diapo « Étape 3 » passée en RMSE moyenne sur les 3 années, en MW, pour les deux modèles. LightGBM : 1 408 → 1 302 MW (référence → arbres linéaires λ 100, `resultats/experiences_lightgbm.csv`). CatBoost : 9 réglages entre 1 465 et 1 507 MW (colonne « RMSE valid » du document de Maxime).
+- **Résultat** : Marche, compilé.
+- **Chiffres** : LightGBM −8 % de RMSE moyenne ; CatBoost écart de 42 MW entre le meilleur et le moins bon réglage.
+- **Suite** : rien.
+
+## 2026-11-25 : diapos, XGBoost attribué à Amine
+
+**Objectif :** attribuer à Amine le travail XGBoost de cette semaine dans la présentation.
+
+**Ce qui a été fait :** dans `Présentation/reglage_lightgbm/reglage_lightgbm.tex` :
+- schéma : XGBoost noté « Yassine, Amine » ;
+- tableau « Trois modèles, la même démarche » : XGBoost (Amine) ;
+- bilan des problèmes : lignes XGBoost au nom d'Amine ;
+- semaine prochaine : Amine (réglage de la profondeur sur 3 années, sélection des variables, tableau de bord) et Yassine (hybride tendance + XGBoost).
+
+**Résultat :** PDF recompilé, 15 diapos et 52 étapes. Pas de débordement visible.
+
+**Chiffres :** aucun nouveau chiffre.
+
+**Suite :** présentation de demain ; commit à décider.
+
+## 2026-11-25 : diapos, variables d'entrée et SHAP d'Amine
+
+**Objectif :** retirer l'incertitude CatBoost, ajouter un récapitulatif des variables et donner une place aux diapos SHAP d'Amine.
+
+**Ce qui a été fait :** dans `Présentation/reglage_lightgbm/reglage_lightgbm.tex` :
+- diapo « Les variables d'entrée » ajoutée après le schéma. Elle liste les 29 variables de LightGBM par famille (passé de la conso 3, météo 8, calendrier 16, événements 2) et précise : XGBoost 29, CatBoost 37 avec Tempo, jamais la prévision RTE ;
+- diapo d'incertitude de CatBoost (page 2 de son PDF) retirée. La ligne correspondante sort du bilan et devient un travail de la semaine prochaine pour Maxime ;
+- PDF d'Amine copié dans `collegues/xgboost_shap_amine.pdf`. On garde ses pages 2, 4 et 5 (importance SHAP, protocole, résultats), titres réécrits sans numéro, avec une nouvelle macro `\diapoA`. Elles sont placées après la diapo XGBoost de Yassine ;
+- pages retirées car déjà dites dans la présentation : 1 (17 → 29 variables), 3 (météo prévue), 8 (validation sur 3 années) ;
+- pages 6 (corrélation de Pearson) et 7 (RFE) : déplacées dans la semaine prochaine d'Amine.
+
+**Résultat :** PDF recompilé, 18 diapos et 59 étapes. Pas de débordement visible.
+
+**Chiffres :** sélection SHAP d'Amine (validation 2024, météo prévue) : Full 29 variables RMSE 1 112 MW ; SHAP-90 10 variables RMSE 1 216 MW.
+
+**Suite :** présentation de demain ; commit à décider.
+
+## 2026-11-25 : diapos, toutes les diapos d'Amine, nouvelles diapos de Yassine, planning
+
+**Objectif :** intégrer toutes les diapos d'Amine au style de la présentation, corriger les variables de CatBoost, remplacer les diapos de Yassine et ajouter le planning à jour.
+
+**Ce qui a été fait :** dans `Présentation/reglage_lightgbm/reglage_lightgbm.tex` :
+- les 8 diapos XGBoost d'Amine sont refaites en LaTeX, au style de l'équipe, avec ses chiffres :
+  - de 17 à 29 variables ;
+  - importance SHAP ;
+  - météo prévue ;
+  - protocole de sélection par SHAP ;
+  - résultats de la sélection ;
+  - corrélation de Pearson ;
+  - RFE ;
+  - profondeur sur 3 années.
+  Elles suivent la diapo XGBoost de Yassine. La macro `\diapoA` est supprimée ;
+- CatBoost utilise les mêmes 29 variables que les autres : la mention « 37 variables, plus Tempo » est corrigée sur la diapo des variables et dans le tableau de la démarche ;
+- diapo des variables : « inertie des bâtiments » remplacé par « moyennes sur 24 h et 72 h » ;
+- diapos de Yassine remplacées par `positionnement_serie_temporelle_POWER.pdf`, enregistré sous `collegues/xgboost_serie_temporelle.pdf`. L'hybride n'y figure plus ;
+- planning (Gantt) ajouté en dernière diapo, mis à jour au 25/11 :
+  - terminés : Open-Meteo, EDA face à SHAP, trois modèles avec les mêmes variables ;
+  - en cours : TIGGE, réglage sur 3 années, sélection des variables, incertitude ;
+  - à venir : Pearson, hybride, entraînement en météo prévue, test final 2025.
+
+**Résultat :** PDF recompilé, 24 diapos et 69 étapes, vérifié visuellement.
+
+**Chiffres :** aucun nouveau.
+
+**Suite :** faire valider les dates du planning par l'équipe ; commit à décider.
+
+## 2026-11-25 : diapos, encadré « Limite » retiré
+
+**Objectif :** alléger la diapo 15 (XGBoost : la météo prévue).
+
+**Ce qui a été fait :** encadré orange « Limite » retiré, à la demande de Momo (il parlait de l'horizon 24-47 h des prévisions).
+
+**Résultat :** PDF recompilé, 24 diapos.
+
+**Chiffres :** aucun.
+
+**Suite :** rien.

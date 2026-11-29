@@ -50,9 +50,17 @@ VARIANTE = os.environ.get("VARIANTE", "standard")
 DOSSIER = "figures"
 PREFIXE = "lightgbm"
 
-PARAMS = dict(n_estimators=3000, learning_rate=0.03, num_leaves=63,
-              min_child_samples=50, subsample=0.8, subsample_freq=1,
-              colsample_bytree=0.8, random_state=42, verbose=-1)
+# Réglage choisi le 24/11/2026 par validation glissante (2022, 2023, 2024,
+# voir experiences_lightgbm.py) : arbres plus simples (31 feuilles, 400 lignes
+# minimum par feuille) et 60 % des variables par arbre. Ancien réglage :
+# 3000 arbres, pas 0,03, 63 feuilles, 50 lignes, 80 % des variables.
+# Puis arbres linéaires (une petite régression dans chaque feuille), pénalité
+# linear_lambda 100 : gagne les trois années (MAE moyenne 1 020 -> 984 MW) et
+# surtout les pics > 75 GW, que des arbres simples ne savent pas dépasser.
+PARAMS = dict(n_estimators=8000, learning_rate=0.05, num_leaves=31,
+              min_child_samples=400, subsample=0.8, subsample_freq=1,
+              colsample_bytree=0.6, linear_tree=True, linear_lambda=100.0,
+              random_state=42, verbose=-1)
 
 # Couleurs : LightGBM en bleu, RTE en orange, réel en noir.
 BLEU, ORANGE, NOIR, GRIS = "#3333B2", "#D9692B", "#1A1A1A", "#9A9AA8"
@@ -428,7 +436,19 @@ def main(df=None, figures=True):
                                  "part_%": "{:.1f}".format}))
 
     # SHAP : méthode commune aux trois modèles, sur la validation 2024.
-    shap = importance_shap(model, valid[features])
+    # LightGBM ne sait pas calculer SHAP sur des arbres linéaires : on le
+    # calcule alors sur un « jumeau » (mêmes réglages, arbres classiques),
+    # qui explique un modèle très proche mais pas exactement celui-ci.
+    explique = model
+    if PARAMS.get("linear_tree"):
+        print("\nArbres linéaires : SHAP calculé sur le jumeau sans "
+              "linear_tree (approximation).")
+        explique = lgb.LGBMRegressor(**{**PARAMS, "linear_tree": False})
+        explique.fit(train[features], train[TARGET_COL],
+                     eval_set=[(valid[features], valid[TARGET_COL])],
+                     categorical_feature=cat,
+                     callbacks=[lgb.early_stopping(100, verbose=False)])
+    shap = importance_shap(explique, valid[features])
     print("\nImportance SHAP sur 2024 (% du total) :")
     print(shap.round(2).to_string())
     print("Par famille :", shap.groupby(shap.index.map(famille)).sum()
