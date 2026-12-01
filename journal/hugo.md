@@ -159,3 +159,11 @@
 - **Résultat** : Marche sur les tests (faux serveur pour 2 parts ; `--fusion` sur les 6 mois déjà reçus).
 - **Chiffres** : 1 à 2 requêtes par personne ; aucun jour de 2022-2024 oublié dans le partage. Sur les mois reçus : erreur température 0,7 à 0,9 °C, forme horaire corrélée à 0,97-0,999 avec la mesure.
 - **Suite** : chacun lance son script puis pousse sa part ; Hugo lance `--fusion` quand tout est poussé.
+
+## 2026-12-01 : part de Hugo de la météo prévue TIGGE terminée
+
+- **Objectif** : télécharger et traiter la part de Hugo (runs de février à juillet 2022).
+- **Ce qui a été fait** : `caffeinate -dis python code/donnees/meteo_prevue_tigge/hugo_get_forecast.py`. Février 2022 (requête reprise de l'ancien script), puis mars à juillet 2022 en une seule requête de 5 mois. Passage à l'heure, nettoyage et moyenne France faits par le script.
+- **Résultat** : Marche. `donnees/meteo_prevue_tigge/hugo_meteo_prevue_horaire.parquet`, jours du 02/02/2022 au 01/08/2022.
+- **Chiffres** : requête de 5 mois : 28,3 Mo, servie en 10,8 h, autant d'attente qu'une requête d'un mois, donc regrouper les mois marche. Couverture 99,9 % (5 h vides le 01/08/2022, comblées à l'assemblage par le run du 31/07). Aucune valeur impossible. Écart prévue / mesurée (France) : température 0,91 °C (biais -0,79), humidité 4,4 % (biais +3,1), vent 0,49 m/s, rayonnement 22 W/m², ensoleillement 6,6 min, pluie 0,06 mm.
+- **Suite** : pousser la part ; attendre les parts de Momo, Yassine, Maxou et Amine, puis lancer `--fusion`.

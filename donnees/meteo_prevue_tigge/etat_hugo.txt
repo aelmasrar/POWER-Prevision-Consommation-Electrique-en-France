@@ -1,0 +1,33 @@
+Météo prévue la veille, ECMWF via TIGGE (run 00 h UTC de J-1, échéances 24-48 h)
+Jours couverts : 02/02/2022 -> 01/08/2022 (4344 heures)
+Heures sans température (France) : 5 ; jours touchés : 2022-08-01
+
+Nettoyage (valeurs impossibles mises à vide, par station) :
+    IDF : rien
+    ARA : rien
+    NAQ : rien
+    HDF : rien
+    OCC : rien
+    GES : rien
+    PAC : rien
+    PDL : rien
+    BRE : rien
+    NOR : rien
+    BFC : rien
+    CVL : rien
+
+[FR] heures couvertes :
+    temperature_c         99.9%
+    humidite_pct          99.9%
+    vent_ms               99.9%
+    rayonnement_wm2      100.0%
+    ensoleillement_min   100.0%
+    precipitation_mm     100.0%
+
+[FR] écart prévue - mesurée (erreur moyenne | biais) :
+    temperature_c           0.91 |   -0.79
+    humidite_pct            4.38 |   +3.10
+    vent_ms                 0.49 |   -0.31
+    rayonnement_wm2        22.44 |   +5.06
+    ensoleillement_min      6.59 |   +3.13
+    precipitation_mm        0.06 |   +0.02
