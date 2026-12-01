@@ -19,6 +19,8 @@ que la météo mesurée : les deux fichiers sont interchangeables colonne pour c
   ensoleillement_min  minutes de soleil dans l'heure
   precipitation_mm    mm dans l'heure
 Les variables cumulées sont recalées sur le début de l'heure (h -> h+1), comme la base.
+Nettoyage : rayonnement et ensoleillement mis à 0 quand le soleil est sous l'horizon toute
+l'heure, valeurs hors bornes physiques mises à vide (comptées dans le constat).
 
 Sorties (donnees/base/, hors Git) :
   meteo_prevue_horaire.parquet   par région + 'FR', même format long que meteo_observee_horaire
@@ -93,6 +95,37 @@ def lire(fichier: Path, var: str, jour: int) -> pd.Series | None:
     return s
 
 
+BORNES = {"temperature_c": (-30, 45), "humidite_pct": (0, 100), "vent_ms": (0, 60),
+          "rayonnement_wm2": (0, 1400), "ensoleillement_min": (0, 60), "precipitation_mm": (0, 150)}
+
+
+def nuit(index: pd.DatetimeIndex, lat: float, lon: float) -> np.ndarray:
+    """Vrai si le soleil reste sous l'horizon pendant toute l'heure h -> h+1."""
+    hauteur = []
+    for minutes in (0, 30, 60):
+        tm = index + pd.Timedelta(minutes=minutes)
+        doy, hh = tm.dayofyear.values, tm.hour.values + tm.minute.values / 60
+        dec = np.radians(23.44) * np.sin(2 * np.pi * (284 + doy) / 365)
+        ha = np.radians(15 * (hh + lon / 15 - 12))
+        la = np.radians(lat)
+        hauteur.append(np.sin(la) * np.sin(dec) + np.cos(la) * np.cos(dec) * np.cos(ha))
+    return np.max(hauteur, axis=0) < -0.02
+
+
+def nettoyer(d: pd.DataFrame, st) -> tuple[pd.DataFrame, dict]:
+    """Rayonnement et ensoleillement de nuit -> 0 ; valeurs hors bornes physiques -> vide."""
+    c = {}
+    n = nuit(d.index, st.lat, st.lon)
+    for nom in ["rayonnement_wm2", "ensoleillement_min"]:
+        c[f"{nom}_nuit"] = int(((d[nom] > 0) & n).sum())
+        d.loc[n, nom] = d.loc[n, nom].where(d.loc[n, nom].isna(), 0)
+    for nom, (mini, maxi) in BORNES.items():
+        hors = (d[nom] < mini) | (d[nom] > maxi)
+        c[nom] = int(hors.sum())
+        d[nom] = d[nom].mask(hors)
+    return d, c
+
+
 def moyenne_ponderee(par_region: dict[str, pd.DataFrame], poids: pd.Series) -> pd.DataFrame:
     """Même calcul que 04_meteo_meteofrance.py : repondérée si une région manque."""
     noms = next(iter(par_region.values())).columns
@@ -117,7 +150,7 @@ def main() -> None:
     DOSSIER_BASE.mkdir(parents=True, exist_ok=True)
     suffixe = f"{a.modele or 'best_match'}_j{a.jour}"
 
-    par_region = {}
+    par_region, nettoyage = {}, {}
     for st in stations.itertuples():
         print(f"{st.code_region} : {st.nom_station}")
         colonnes = {}
@@ -127,7 +160,9 @@ def main() -> None:
                 telecharger(st, var, a.jour, a.modele, fichier)
             s = lire(fichier, var, a.jour)
             colonnes[nom] = s.reindex(index) if s is not None else pd.Series(np.nan, index=index)
-        par_region[st.code_region] = pd.DataFrame(colonnes, index=index).astype("float32")
+        d, c = nettoyer(pd.DataFrame(colonnes, index=index), st)
+        par_region[st.code_region] = d.astype("float32")
+        nettoyage[st.code_region] = c
 
     poids = stations.groupby("code_region")["population_milliers"].first()
     france = moyenne_ponderee(par_region, poids)
@@ -139,7 +174,10 @@ def main() -> None:
     constat = [f"Météo prévue la veille (Open-Meteo, modèle {a.modele or 'best_match'}, "
                f"échéance J-{a.jour})",
                f"Période : {index[0]} -> {index[-1]} ({len(index)} heures)", "",
-               "[FR] heures couvertes par variable :"]
+               "Nettoyage (rayonnement/ensoleillement de nuit mis à 0, valeurs impossibles mises à vide) :"]
+    for r, c in nettoyage.items():
+        constat.append(f"    {r} : " + (", ".join(f"{k} {v}" for k, v in c.items() if v) or "rien"))
+    constat += ["", "[FR] heures couvertes par variable :"]
     for nom in france.columns:
         ok = france[nom].notna()
         debut = france.index[ok][0] if ok.any() else "aucune"

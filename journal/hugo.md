@@ -103,3 +103,59 @@
 - **Résultat** : Partiel. Script prêt, pas encore lancé sur les vraies données.
 - **Chiffres** : aucun pour l'instant (`etat_meteo_prevue.txt` donnera la couverture et l'erreur de la prévision météo).
 - **Suite** : lancer le script, vérifier la couverture 2024-2025, puis brancher la météo prévue sur valid et test dans `09_xgboost.py`.
+
+## 2026-11-24 : météo prévue la veille sur 2014-2025 (ECMWF, archive TIGGE)
+
+- **Objectif** : avoir la vraie prévision météo de la veille sur toute la période d'entraînement, pas seulement 2024-2025.
+- **Ce qui a été fait** : audit des sources. NCAR (ECMWF HRES 2016+) écarté : seulement les échéances 6 et 12 h, rien à 24-48 h. Météo-France : pas d'archive au-delà de 14 jours. Archive officielle ECMWF : payante, sauf exonération recherche non garantie. Retenu : TIGGE sur le portail ECDS (gratuit recherche/enseignement), prévision haute résolution ECMWF puis contrôle après le 12/11/2024, run 00 h UTC de J-1, échéances 24-48 h, zone France uniquement. Compte ECMWF créé, licences acceptées. Test de l'interpolation 6 h -> 1 h sur la météo observée 2024-2025 (France) : température linéaire MAE 0,50 °C, linéaire + profil journalier moyen 0,23 °C (moyenne journalière 0,07 °C) ; rayonnement réparti à plat 109 W/m², selon la hauteur du soleil 21 W/m² (moyenne de jour 264). Script `code/donnees/11_meteo_tigge.py` écrit, traitement testé sur données fictives.
+- **Résultat** : Partiel. Script prêt, téléchargement pas encore lancé.
+- **Chiffres** : volume estimé moins de 1 Go pour 2014-2025 ; durée inconnue avant le test d'un mois.
+- **Suite** : lancer `--test`, puis tout ; appliquer la même interpolation 6 h -> 1 h à la météo Open-Meteo pour garder un traitement identique.
+
+## 2026-11-24 : test TIGGE sur janvier 2023 et script complet avec reprise
+
+- **Objectif** : vérifier que TIGGE donne bien la prévision de la veille, et préparer un téléchargement de 2014-2025 qui survive aux arrêts du Mac.
+- **Ce qui a été fait** : premier essai refusé (licence TIGGE pas encore acceptée côté API : erreur 403 « required licences not accepted »), puis test réussi sur janvier 2023. Script `code/donnees/11_meteo_tigge.py` réécrit : 146 lots (un par mois, novembre 2024 coupé en deux au passage haute résolution -> contrôle), 4 requêtes en parallèle, reprise automatique (requêtes en cours gardées dans `donnees/brut/tigge/requetes.json`, mois finis repérés par leur parquet dans `donnees/brut/tigge/points/`), puis automatiquement passage à l'heure, nettoyage, moyenne France et fichiers finaux. Testé sur le vrai fichier de janvier 2023 et sur une reprise simulée après arrêt.
+- **Résultat** : Marche sur le test.
+- **Chiffres** : janvier 2023 : 5,7 Mo, environ 42 min (surtout de l'attente côté serveur), 31 jours, 7 variables, 61 x 39 points. Écart prévue J-1 / mesurée sur la France en janvier 2023 : température 0,68 °C, humidité 2,8 %, vent 0,42 m/s, rayonnement 9 W/m². Estimation du total : environ 100 h une requête à la fois, environ 25 h avec 4 en parallèle.
+- **Suite** : lancer `caffeinate -dis python code/donnees/11_meteo_tigge.py` et le relancer après chaque arrêt ; puis brancher `meteo_prevue_tigge_horaire.parquet` dans le modèle à la place de la météo mesurée.
+
+## 2026-11-26 : audit du téléchargement TIGGE
+
+- **Objectif** : vérifier que `meteo_prevue_tigge_horaire.parquet` est prêt à l'emploi.
+- **Ce qui a été fait** : lecture de `etat_meteo_tigge.txt`, des parquets par mois et de l'historique des requêtes sur le portail ECDS.
+- **Résultat** : Ne marche pas. 4 mois sur 146 seulement (2022-06, 2022-08, 2023-01, 2024-05), 2,8 % des heures. Cause : le script envoyait 4 requêtes en parallèle ; le serveur refuse au-delà d'une requête en attente (« Maximum number queued requests for this dataset has been reached ») et le script a compté ces refus comme des échecs puis abandonné les mois. 575 requêtes refusées en tout. Les requêtes acceptées ont mis 7 h, 17 h et 24 h (le test du 24/11 : 42 min). Script corrigé : une requête à la fois, un refus pour file pleine n'est plus compté comme un échec.
+- **Chiffres** : sur les 4 mois reçus, aucune valeur manquante ni impossible ; forme horaire de la température corrélée à 0,99 avec la mesure ; pas de saut au changement de run à 00 h ; rayonnement nul la nuit ; écart température prévue / mesurée 0,7 à 0,9 °C avec un biais froid de -0,6 à -0,9 °C.
+- **Suite** : à ce rythme (une requête à la fois, plusieurs heures chacune), 2014-2025 est irréalisable avant la fin du projet : choisir entre une période réduite, des requêtes plus grosses ou revenir à « mesurée pour l'entraînement, prévue (Open-Meteo 2024-2025) pour la validation et le test ».
+
+## 2026-11-26 : météo prévue limitée à la validation 2022-2024
+
+- **Objectif** : passer à 3 années de validation (2022-2024) notées avec la météo prévue la veille, l'entraînement restant sur la météo mesurée (2012-2021).
+- **Ce qui a été fait** : `code/donnees/11_meteo_tigge.py` réécrit. Période par défaut du 01/01/2022 au 31/12/2024 (38 requêtes, dont décembre 2021 pour la prévision du 1er janvier, et novembre 2024 coupé en deux au passage haute résolution -> contrôle). Une requête à la fois ; refus « file pleine » non compté comme un échec ; reprise de la requête en cours après un arrêt ; journal dans le Terminal (mois en cours, temps d'attente, pourcentage, temps restant estimé). Passage à l'heure : température, humidité et vent avec le profil journalier de la station ; rayonnement et ensoleillement selon la hauteur du soleil ; pluie selon son profil horaire moyen. Tous les profils sont appris sur la météo mesurée 2012-2021 seulement. Rayonnement net -> global avec un albédo fixe de 0,15, plutôt qu'un facteur appris sur les années de validation. Nettoyage dans la foulée. Testé avec un faux serveur et sur les 4 vrais mois déjà reçus.
+- **Résultat** : Marche sur le test (4 mois réutilisés, 34 restent à télécharger).
+- **Chiffres** : sur les 4 mois : forme horaire du rayonnement corrélée à 1,00 avec la mesure, ensoleillement 0,95, pluie 0,61 ; écart température 0,7-0,9 °C. Durée estimée : environ 10 jours au rythme constaté (7,5 h par mois), entre 1 et 13 jours selon la charge du serveur.
+- **Suite** : lancer et relancer `caffeinate -dis python code/donnees/11_meteo_tigge.py` jusqu'au bout, puis auditer `etat_meteo_tigge.txt`.
+
+## 2026-11-30 : TIGGE, plusieurs mois par requête
+
+- **Objectif** : accélérer le téléchargement de la météo prévue 2022-2024.
+- **Ce qui a été fait** : constat sur 10 h de téléchargement : décembre 2021 (1 jour) en 4 min, janvier 2022 en 9,7 h, presque tout en file d'attente côté serveur. Coupures réseau du Mac encaissées par la librairie. Estimation du temps restant faussée par le petit lot de décembre 2021. Script modifié : jusqu'à 6 mois consécutifs de la même année par requête (le serveur croise année x mois x jour), découpage du fichier reçu en un parquet par mois, requête refusée pour taille coupée en deux automatiquement, requête en cours d'un lancement précédent reprise (ancien format compris), estimation du temps restant sur la médiane des vraies durées sans compter les petits lots. Testé avec un faux serveur et sur un fichier réel de deux mois concaténés.
+- **Résultat** : Marche sur le test. Pas encore vérifié que le vrai serveur accepte 6 mois par requête.
+- **Chiffres** : 33 mois restants -> 10 requêtes au lieu de 33. Si l'attente reste d'environ 10 h par requête : environ 4 jours au lieu de 14.
+- **Suite** : arrêter l'ancien processus, relancer, vérifier que la première requête de plusieurs mois est acceptée.
+
+## 2026-12-01 : plan B Open-Meteo pour la validation 2024
+
+- **Objectif** : avoir une météo prévue utilisable tout de suite, le téléchargement TIGGE étant bloqué (février 2022 en file depuis 24 h, 5 mois sur 36 reçus).
+- **Ce qui a été fait** : audit de `meteo_prevue_horaire.parquet` (Open-Meteo, prévision de la veille, modèle best_match, 2024-2025, téléchargé le 17/11). Ajout d'un nettoyage dans `code/donnees/10_meteo_prevue.py` : rayonnement et ensoleillement mis à 0 quand le soleil est sous l'horizon toute l'heure, valeurs hors bornes physiques mises à vide. Relancé avec `--sans-telechargement`.
+- **Résultat** : Marche. Fichier utilisable pour la validation 2024 et le test 2025.
+- **Chiffres** : 97,5 % des heures couvertes ; manque du 01/01/2024 au 19/01/2024 11 h (444 h, l'archive Open-Meteo commence là). Nettoyage : 135 heures de rayonnement de nuit mises à 0 (dont 236 W/m² le 10/11/2024 à 0 h UTC), 14 valeurs de rayonnement et 1 de pluie hors bornes. Écart prévue / mesurée (France) : température 0,47 °C (biais -0,02), humidité 2,7 %, vent 0,60 m/s, rayonnement 14 W/m², ensoleillement 6,2 min (biais +5,7 min, Open-Meteo plus ensoleillé). Forme horaire de la température corrélée à 0,999 avec la mesure.
+- **Suite** : valider sur 2024 avec ce fichier en attendant TIGGE ; ne pas mélanger les deux sources dans une même validation (TIGGE pour 2022-2024 s'il finit, sinon Open-Meteo pour 2024).
+
+## 2026-12-01 : téléchargement TIGGE partagé à 5
+
+- **Objectif** : finir la météo prévue 2022-2024 plus vite. Le serveur n'accepte qu'une requête en attente par compte et chaque requête attend 7 à 24 h : avec 5 comptes, 5 files en parallèle.
+- **Ce qui a été fait** : dossier `code/donnees/meteo_prevue_tigge/` avec un module commun (`tigge_commun.py`), un script par personne (`hugo_`, `momo_`, `yassine_`, `maxou_`, `amine_get_forecast.py`) et un `LISEZMOI.md` (compte ECMWF, licence, clé, environnement, commandes, push). Partage des runs : Hugo févr.-juil. 2022 ; Momo sept.-déc. 2022 et 1-11 nov. 2024 ; Yassine févr.-juil. 2023 et 12 nov.-déc. 2024 ; Maxou août 2023-avr. 2024 ; Amine juin-oct. 2024. Chaque script télécharge sa part (jusqu'à 6 mois par requête, reprise après arrêt), passe à l'heure, nettoie et écrit `donnees/meteo_prevue_tigge/<prenom>_meteo_prevue_horaire.parquet`. `--fusion` (Hugo) assemble 2022-2024 dans `donnees/base/meteo_prevue_tigge_horaire.parquet`. Profils horaires calculés sur la météo mesurée 2012-2021 et rangés dans `donnees/meteo_prevue_tigge/profils_stations.parquet` (les autres n'ont pas la météo mesurée). Mois déjà reçus copiés dans `donnees/meteo_prevue_tigge/points/`, requête de février 2022 reprise dans `requetes_hugo.json`. `11_meteo_tigge.py` déplacé dans `poubelle/`.
+- **Résultat** : Marche sur les tests (faux serveur pour 2 parts ; `--fusion` sur les 6 mois déjà reçus).
+- **Chiffres** : 1 à 2 requêtes par personne ; aucun jour de 2022-2024 oublié dans le partage. Sur les mois reçus : erreur température 0,7 à 0,9 °C, forme horaire corrélée à 0,97-0,999 avec la mesure.
+- **Suite** : chacun lance son script puis pousse sa part ; Hugo lance `--fusion` quand tout est poussé.
