@@ -1,0 +1,25 @@
+Météo prévue la veille, ECMWF via TIGGE (run 00 h UTC de J-1, échéances 24-48 h)
+Jours couverts : 02/09/2022 -> 12/11/2024 (3192 heures)
+Heures sans température (France) : 5 ; jours touchés : 2024-11-12
+
+Nettoyage (valeurs impossibles mises à vide, par station) :
+    IDF : rien
+    ARA : rien
+    NAQ : rien
+    HDF : rien
+    OCC : rien
+    GES : rien
+    PAC : rien
+    PDL : rien
+    BRE : rien
+    NOR : rien
+    BFC : rien
+    CVL : rien
+
+[FR] heures couvertes :
+    temperature_c         99.8%
+    humidite_pct          99.8%
+    vent_ms               99.8%
+    rayonnement_wm2      100.0%
+    ensoleillement_min   100.0%
+    precipitation_mm     100.0%
