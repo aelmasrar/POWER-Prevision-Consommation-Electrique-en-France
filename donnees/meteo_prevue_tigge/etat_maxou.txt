@@ -1,0 +1,33 @@
+Météo prévue la veille, ECMWF via TIGGE (run 00 h UTC de J-1, échéances 24-48 h)
+Jours couverts : 02/08/2023 -> 01/05/2024 (6576 heures)
+Heures sans température (France) : 5 ; jours touchés : 2024-05-01
+
+Nettoyage (valeurs impossibles mises à vide, par station) :
+    IDF : rien
+    ARA : rien
+    NAQ : rien
+    HDF : rien
+    OCC : rien
+    GES : rien
+    PAC : rien
+    PDL : rien
+    BRE : rien
+    NOR : rien
+    BFC : rien
+    CVL : rien
+
+[FR] heures couvertes :
+    temperature_c         99.9%
+    humidite_pct          99.9%
+    vent_ms               99.9%
+    rayonnement_wm2      100.0%
+    ensoleillement_min   100.0%
+    precipitation_mm     100.0%
+
+[FR] écart prévue - mesurée (erreur moyenne | biais) :
+    temperature_c           0.75 |   -0.60
+    humidite_pct            3.16 |   +0.73
+    vent_ms                 0.43 |   -0.07
+    rayonnement_wm2        15.24 |   +8.86
+    ensoleillement_min      6.04 |   +4.21
+    precipitation_mm        0.08 |   +0.02
