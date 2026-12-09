@@ -1,0 +1,4 @@
+,variables
+SHAP-80,"temp_moy_24h, heure, conso_lag_48h, est_jour_ouvre, conso_lag_168h, temperature_c, temp_moy_72h, jour_semaine"
+SHAP-85,"temp_moy_24h, heure, conso_lag_48h, est_jour_ouvre, conso_lag_168h, temperature_c, temp_moy_72h, jour_semaine, jour_annee, conso_lag_336h"
+SHAP-90,"temp_moy_24h, heure, conso_lag_48h, est_jour_ouvre, conso_lag_168h, temperature_c, temp_moy_72h, jour_semaine, jour_annee, conso_lag_336h, evt_energie, ensoleillement_min, humidite_pct"

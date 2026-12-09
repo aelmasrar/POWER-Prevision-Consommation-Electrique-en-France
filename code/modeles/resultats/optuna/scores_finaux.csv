@@ -1,0 +1,7 @@
+,,MAPE_%,MAPE_%,RMSE_MW,RMSE_MW,MAE_MW,MAE_MW
+,,mean,std,mean,std,mean,std
+reglages,entrainement,,,,,,
+v1 (réglages d'origine),2012-2023,1.499,0.011,1000.246,6.666,754.632,5.581
+v1 (réglages d'origine),2012-2024,1.337,0.005,926.792,5.871,677.554,2.04
+v2 (réglages Optuna),2012-2023,1.524,0.015,1005.297,4.974,765.656,5.525
+v2 (réglages Optuna),2012-2024,1.331,0.008,920.975,9.593,675.087,3.762

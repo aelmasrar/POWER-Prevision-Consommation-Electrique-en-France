@@ -1,0 +1,7 @@
+type_jour,heures,MAPE_%,biais_MW,MAPE_RTE_%,part_erreur_%,part_heures_%
+férié,769,2.68,220.15,4.24,3.06,2.97
+fêtes de fin d'année (ouvré),672,3.69,1802.74,2.63,5.1,2.6
+jour ouvré normal,16152,2.08,684.47,2.24,61.77,62.46
+pont,168,3.11,963.82,2.71,0.76,0.65
+veille / lendemain de férié,827,3.19,1121.11,2.46,4.36,3.2
+week-end,7272,2.1,360.83,2.92,24.95,28.12

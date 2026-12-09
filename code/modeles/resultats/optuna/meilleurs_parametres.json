@@ -1,0 +1,13 @@
+{
+  "params": {
+    "depth": 8,
+    "learning_rate": 0.060284161861703815,
+    "l2_leaf_reg": 0.7648999273041677,
+    "random_strength": 0.7191268256633471,
+    "bagging_temperature": 0.001207351034589521,
+    "border_count": 254
+  },
+  "arbres_2012_2023": 3117,
+  "RMSE_valid_MW": 959.5654294419514,
+  "MAPE_valid_%": 1.482471836141743
+}
