@@ -167,3 +167,19 @@
 - **Résultat** : Marche. `donnees/meteo_prevue_tigge/hugo_meteo_prevue_horaire.parquet`, jours du 02/02/2022 au 01/08/2022.
 - **Chiffres** : requête de 5 mois : 28,3 Mo, servie en 10,8 h, autant d'attente qu'une requête d'un mois, donc regrouper les mois marche. Couverture 99,9 % (5 h vides le 01/08/2022, comblées à l'assemblage par le run du 31/07). Aucune valeur impossible. Écart prévue / mesurée (France) : température 0,91 °C (biais -0,79), humidité 4,4 % (biais +3,1), vent 0,49 m/s, rayonnement 22 W/m², ensoleillement 6,6 min, pluie 0,06 mm.
 - **Suite** : pousser la part ; attendre les parts de Momo, Yassine, Maxou et Amine, puis lancer `--fusion`.
+
+## 2026-12-08 : script de la conso par région (2013-2025)
+
+- **Objectif** : changer l'archi. Au lieu de pondérer la météo des 12 régions puis de prédire la France, prédire chaque région avec sa propre météo puis additionner les 12 prédictions, car la relation météo-conso n'est pas linéaire. Il faut pour cela la conso de chaque région comme cible.
+- **Ce qui a été fait** : écriture de `code/donnees/12_conso_regionale.py`. Il télécharge le jeu ODRÉ `eco2mix-regional-cons-def` année par année (reprise si arrêt), le passe à l'heure en UTC (lignes fictives de l'heure d'été retirées) et nettoie chaque région comme l'étape 5 (trous ≤ 3 h interpolés, bornes relatives à la médiane de la région, pics isolés marqués sans être modifiés). Il compare ensuite la somme des 12 régions à la France. Sorties : `donnees/conso_regionale/conso_regionale_horaire.parquet` + `etat_conso_regionale.txt` (à pousser), et `donnees/base/base_regionale_horaire.parquet` (conso + météo observée de la région, split train 2013-2021 / valid 2022-2024 / test 2025). Testé hors ligne sur des données fabriquées (2 ans, 12 régions).
+- **Résultat** : Partiel. Le script marche sur les données de test ; le téléchargement réel reste à lancer sur le Mac (le serveur de Claude n'a pas accès à ODRÉ).
+- **Chiffres** : test : 1 367 424 lignes heure × région, 1 valeur fausse injectée bien marquée suspecte. Aucun chiffre réel pour l'instant.
+- **Suite** : lancer le script, pousser `donnees/conso_regionale/`, charger en base ; demain : entraîner le modèle par région et additionner.
+
+## 2026-12-09 : script de chargement de la conso et de la météo régionales dans Neon
+
+- **Objectif** : mettre dans la base Neon la conso des 12 régions et la météo de chaque région, sans casser le modèle national actuel (pour pouvoir comparer).
+- **Ce qui a été fait** : écriture de `code/donnees/13_charger_regional.py`. `--preparer` copie la météo observée (2013-2025) et la météo prévue TIGGE (2022-2024) des 12 régions dans `donnees/conso_regionale/` pour les pousser ; sans option, le script charge trois tables : `region` (+ les 12 régions, zone de vacances, population), `conso_regionale` et `meteo_regionale` (colonne type : observee / prevue_tigge). Tables à part et non `conso_rte` : la vue `v_base_modele` ne filtre pas la région, donc `train_lightgbm.py` lirait 13 fois plus de lignes. Il contrôle la taille de la base avant d'écrire (Neon gratuit : 0,5 Go) et se relance sans doublon. Testé sur un PostgreSQL 16 local avec des données fabriquées.
+- **Résultat** : Marche en test. Une relance réécrivait toutes les lignes et doublait la taille de la base (114 → 220 Mo) ; corrigé : une ligne inchangée n'est plus réécrite (relance : 0 ligne, taille stable à 113 Mo).
+- **Chiffres** : test : 1 367 424 lignes de conso, environ 80 octets par ligne en base (114 Mo pour la conso des 12 régions sur 13 ans).
+- **Suite** : quand le téléchargement de la conso régionale est fini, lancer `--preparer`, pousser, puis quelqu'un qui a le `.env` lance le chargement.
