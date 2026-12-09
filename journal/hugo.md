@@ -183,3 +183,19 @@
 - **Résultat** : Marche en test. Une relance réécrivait toutes les lignes et doublait la taille de la base (114 → 220 Mo) ; corrigé : une ligne inchangée n'est plus réécrite (relance : 0 ligne, taille stable à 113 Mo).
 - **Chiffres** : test : 1 367 424 lignes de conso, environ 80 octets par ligne en base (114 Mo pour la conso des 12 régions sur 13 ans).
 - **Suite** : quand le téléchargement de la conso régionale est fini, lancer `--preparer`, pousser, puis quelqu'un qui a le `.env` lance le chargement.
+
+## 2026-12-09 : comparaison national / régional avec LightGBM, XGBoost et CatBoost
+
+- **Objectif** : mesurer ce que rapporte le passage au régional (prédire chaque région avec sa météo puis additionner) par rapport au national (météo France pondérée par la population), pour les trois algorithmes, en validation sur météo prévue.
+- **Ce qui a été fait** : nouveaux scripts dans `code/modeles/` : `regional_commun.py` (données locales, variables, découpage, scores), `regional_lightgbm.py` (réglages de `train_lightgbm.py`), `regional_xgboost.py` (réglages de `09_xgboost.py`), `regional_catboost.py` (aucun script CatBoost dans le dépôt : profondeur 8, pas 0,06) et `comparer_regional.py` (tableau + 5 figures). Même cible pour les deux architectures : somme des 12 régions. Variables : calendrier (fériés, ponts, vacances, Noël), evt_energie, evt_sanitaire, retards 48 h / 168 h, moyenne 7 j, 6 variables météo, températures lissées 24 h / 72 h ; en régional, en plus la région et les vacances de sa zone. Apprentissage 2013-2020 sur météo mesurée, nombre d'arbres réglé sur 2021, réapprentissage sur 2013-2021 ; validation 2022-2024 sur météo prévue TIGGE (65 % des heures disponibles : parts de Yassine et Amine manquantes). Les anciens scripts ne sont pas modifiés.
+- **Résultat** : Partiel. Essai rapide seulement (1 heure sur 3 en apprentissage, pas de réapprentissage, pas 0,1), sur le serveur de Claude ; le calcul complet reste à lancer sur le Mac.
+- **Chiffres** : essai rapide, 17 100 heures communes, MAE en MW (météo prévue) : LightGBM national 2 182 / régional 1 995 (+9 %), XGBoost 2 280 / 1 917 (+16 %), CatBoost 2 464 / 1 924 (+22 %). Le gain monte avec l'écart de température entre régions (jusqu'à +23 à +25 % quand il dépasse 10 °C). Tous les modèles surestiment 2022-2024 d'environ +1,7 à +2,3 GW (baisse de la conso après la crise de l'énergie, absente de 2013-2021). Variante essayée : cible relative au niveau de la semaine passée, LightGBM national 2 018 / régional 1 890 (+6 %), biais encore +1,6 GW. Gardée en option (`CIBLE=relative`), pas par défaut. D'un essai rapide à l'autre, le gain LightGBM a varié de 8,6 à 11,5 % (hasard de l'essai rapide).
+- **Suite** : lancer les trois modèles en complet sur le Mac ; relancer quand TIGGE sera complet ; traiter le biais de 2022-2024.
+
+## 2026-12-09 : regional_catboost.py aligné sur les scripts CatBoost de Maxime
+
+- **Objectif** : utiliser le même réglage CatBoost que l'équipe.
+- **Ce qui a été fait** : Maxime a poussé `code/modeles/catboost_v0` à `v6` le même jour (commit 7bb56e5). `regional_catboost.py` reprend maintenant son réglage retenu (depth 6, l2_leaf_reg 30, learning_rate 0,05, arrêt anticipé après 200 arbres sans progrès) au lieu de depth 8 / pas 0,06.
+- **Résultat** : Marche (le script se compile). Les chiffres CatBoost de l'entrée précédente ont été obtenus avec l'ancien réglage.
+- **Chiffres** : aucun.
+- **Suite** : lancer en complet.
