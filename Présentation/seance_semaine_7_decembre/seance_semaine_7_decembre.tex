@@ -1,0 +1,398 @@
+% Projet POWER : point d'avancement, semaine du 7 décembre 2026
+% Compiler avec tectonic. Figures : ../../figures/ ; diapos des collègues : equipe/
+% Gantt : gantt.tex, généré par gantt_vacances.py (dates : ../copil/generateur/dates_planning.py)
+% Chiffres : journal/momo.md (29/11, 06/12, 08/12) ; diapos de Maxime (régions, ponts), d'Amine (XGBoost) et de Hugo (régional)
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\tikzset{invisible/.style={opacity=0},
+  visible on/.style={alt={#1{}{invisible}}},
+  alt/.code args={<#1>#2#3}{\alt<#1>{\pgfkeysalso{#2}}{\pgfkeysalso{#3}}}}
+
+% ---------- Couleurs du projet ----------
+\definecolor{bleuPOWER}{RGB}{51,51,170}
+\definecolor{grisBande}{RGB}{140,140,140}
+\definecolor{grisTexte}{RGB}{90,90,100}
+\definecolor{orangeRTE}{RGB}{217,105,43}
+\definecolor{vertBon}{RGB}{40,120,60}
+\definecolor{rougeMal}{RGB}{190,40,40}
+\definecolor{fondCarte}{RGB}{238,238,248}
+\definecolor{grisClair}{RGB}{205,205,215}
+
+% ---------- Style : bandeau gris, titre sur fond bleu, numéro en haut à droite ----------
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=bleuPOWER}
+\setbeamerfont{frametitle}{size=\Large}
+\setbeamertemplate{itemize item}{\color{bleuPOWER}$\blacksquare$}
+\setbeamertemplate{itemize subitem}{\color{bleuPOWER}--}
+\setbeamercovered{invisible}
+\hyphenpenalty=10000
+\sloppy
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{-0.2ex}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[grisBande] (current page.north west) rectangle ([yshift=-0.55cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.55cm,xshift=0.3cm]current page.north west)
+                     rectangle ([yshift=-1.55cm,xshift=-1.6cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.75cm,xshift=-1.25cm]current page.north east)
+                     rectangle ([yshift=-0.95cm,xshift=-1.05cm]current page.north east);
+    \node[anchor=west,text=white,font=\Large] at ([yshift=-1.05cm,xshift=0.7cm]current page.north west)
+         {\insertframetitle};
+    \node[text=bleuPOWER,font=\small] at ([yshift=-1.3cm,xshift=-0.75cm]current page.north east)
+         {\insertframenumber};
+  \end{tikzpicture}%
+  \vspace*{1.25cm}%
+}
+
+\setbeamercolor{block title}{bg=bleuPOWER,fg=white}
+\setbeamercolor{block body}{bg=fondCarte,fg=black}
+\setbeamercolor{block title alerted}{bg=orangeRTE,fg=white}
+\setbeamercolor{block body alerted}{bg=orangeRTE!10,fg=black}
+
+\newcommand{\source}[1]{\par\vfill{\scriptsize\color{grisTexte}#1}}
+\newcommand{\bon}[1]{{\color{vertBon}\textbf{#1}}}
+\newcommand{\mal}[1]{{\color{rougeMal}\textbf{#1}}}
+\newcommand{\rte}[1]{{\color{orangeRTE}\textbf{#1}}}
+% grand chiffre avec son libellé : valeur, libellé, comparaison RTE
+\newcommand{\chiffre}[3]{%
+  \begin{tikzpicture}
+    \node[fill=fondCarte,rounded corners=3pt,minimum width=3.9cm,minimum height=1.55cm] (c) {};
+    \node[font=\LARGE\bfseries,text=bleuPOWER] at ([yshift=0.33cm]c.center) {#1};
+    \node[font=\scriptsize] at ([yshift=-0.17cm]c.center) {#2};
+    \node[font=\scriptsize,text=orangeRTE] at ([yshift=-0.5cm]c.center) {#3};
+  \end{tikzpicture}}
+
+\graphicspath{{../../figures/}}
+
+% ---------- Ajouts pour la séance ----------
+\definecolor{ganttFait}{RGB}{46,140,80}
+\definecolor{ganttCours}{RGB}{51,51,170}
+\definecolor{ganttVenir}{RGB}{205,205,215}
+\definecolor{ganttJalon}{RGB}{200,40,40}
+\definecolor{ganttBase}{RGB}{120,120,120}
+\definecolor{vacances}{RGB}{255,236,200}
+\definecolor{vacancesTexte}{RGB}{190,120,20}
+% état d'un problème : réglé, en partie, ouvert
+\newcommand{\regle}{\leavevmode{\color{vertBon}\textbf{réglé}}}
+\newcommand{\partiel}{\leavevmode{\color{orangeRTE}\textbf{en partie}}}
+\newcommand{\ouvert}{\leavevmode{\color{rougeMal}\textbf{ouvert}}}
+% boîtes du schéma du projet
+\tikzset{boite/.style={draw=bleuPOWER,fill=fondCarte,rounded corners=2pt,thick,
+  minimum width=2.7cm,minimum height=0.95cm,align=center,font=\scriptsize},
+  modele/.style={boite,fill=bleuPOWER!12},
+  fleche/.style={-{Stealth[length=2.2mm]},thick,bleuPOWER}}
+\newcommand{\qui}[1]{{\color{bleuPOWER}\bfseries #1}\\}
+% une page du PDF d'un collègue, en pleine page ; on masque son ancien numéro « n / N »
+\newcommand{\diapo}[2]{%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \node at (current page.center) {\includegraphics[page=#2,width=\paperwidth,height=\paperheight]{#1}};
+      \fill[white] (current page.south east) rectangle ++(-2.3,0.6);
+      \node[text=bleuPOWER,font=\small,anchor=south east] at ([xshift=-0.35cm,yshift=0.08cm]current page.south east) {\insertframenumber};
+    \end{tikzpicture}
+  \end{frame}}
+% intercalaire : qui présente
+\newcommand{\intercalaire}[2]{%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \fill[bleuPOWER] ([yshift=-3.3cm]current page.north west) rectangle ([yshift=-5.9cm]current page.north east);
+      \node[anchor=west,text=white,font=\LARGE\bfseries] at ([yshift=-4.25cm,xshift=1cm]current page.north west) {#1};
+      \node[anchor=west,text=white,font=\large] at ([yshift=-5.1cm,xshift=1cm]current page.north west) {#2};
+    \end{tikzpicture}
+  \end{frame}}
+\begin{document}
+
+% =====================================================================
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[bleuPOWER] ([yshift=-1.4cm]current page.north west) rectangle ([yshift=-5.2cm]current page.north east);
+    \node[anchor=west,text=white,font=\huge\bfseries] at ([yshift=-2.7cm,xshift=1cm]current page.north west)
+         {Projet POWER : point d'avancement};
+    \node[anchor=west,text=white,font=\large] at ([yshift=-3.7cm,xshift=1cm]current page.north west)
+         {Ponts, erreurs extrêmes, pondération temporelle, passage au régional};
+    \node[anchor=west,text=grisTexte,font=\normalsize] at ([yshift=-6.2cm,xshift=1cm]current page.north west)
+         {Projet POWER $\cdot$ prévision de la consommation électrique en France};
+    \node[anchor=west,text=grisTexte,font=\small] at ([yshift=-6.9cm,xshift=1cm]current page.north west)
+         {Hugo, Amine, Maxime, Yassine, Mohamed $\cdot$ semaine du 7 décembre 2026};
+  \end{tikzpicture}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Le projet en un schéma}
+  \centering
+  \begin{tikzpicture}
+    \node[boite] (rte) at (0,1.8) {\textbf{RTE éCO2mix}\\conso + prévision J-1};
+    \node[boite] (mf) at (0,0.6) {\textbf{Météo-France}\\12 stations, mesurée};
+    \node[boite] (cal) at (0,-0.6) {\textbf{Calendrier}\\fériés, vacances, événements};
+    \node[boite,visible on=<4->] (om) at (0,-1.8) {\textbf{Open-Meteo, ECMWF}\\météo prévue la veille};
+    \node[font=\scriptsize\bfseries,text=bleuPOWER] at (0,2.75) {Sources};
+    \node[boite,minimum height=2.2cm,visible on=<2->] (base) at (3.6,0.6) {\textbf{Base PostgreSQL}\\(Neon)\\[0.3em]vue \texttt{v\_base\_modele}\\[0.3em]une ligne par heure\\2012-2025};
+    \node[font=\scriptsize,text=grisTexte,align=center,visible on=<2->] at (3.6,2.35) {\qui{Hugo}météo, événements};
+    \foreach \s in {rte,mf,cal} \draw[fleche,visible on=<2->] (\s.east) -- (base.west);
+    \node[modele,visible on=<3->] (lgb) at (7.2,1.8) {\qui{Mohamed}LightGBM};
+    \node[modele,visible on=<3->] (cat) at (7.2,0.6) {\qui{Maxime}CatBoost + incertitude};
+    \node[modele,visible on=<3->] (xgb) at (7.2,-0.6) {\qui{Amine, Yassine}XGBoost, AR 48 h};
+    \foreach \m in {lgb,cat,xgb} \draw[fleche,visible on=<3->] (base.east) -- (\m.west);
+    \node[draw=orangeRTE,dashed,rounded corners=3pt,inner sep=4pt,fit=(lgb)(cat)(xgb),visible on=<4->] (trois) {};
+    \draw[fleche,dashed,orangeRTE,visible on=<4->] (om.east) -| (trois.south);
+    \node[font=\scriptsize,text=orangeRTE,anchor=south,visible on=<4->] at (4.6,-1.75) {évaluation sur 2022-2024 en météo prévue};
+    \node[boite,minimum height=2.2cm,visible on=<5->] (dash) at (10.8,0.6) {\qui{Amine}\textbf{Tableau de bord}\\Streamlit\\[0.3em]prédictions,\\fourchette};
+    \foreach \m in {lgb,cat,xgb} \draw[fleche,visible on=<5->] (\m.east) -- (dash.west);
+  \end{tikzpicture}
+
+  \vspace{0.8em}
+  \uncover<6->{\small Règles communes : validation sur 2022, 2023, 2024 ; test 2025 \textbf{une seule fois} ;
+  rien de connu moins de 48\,h avant ; comparaison à la \rte{prévision J-1 de RTE}.}
+\end{frame}
+
+\intercalaire{Mohamed}{LightGBM : ponts, erreurs extrêmes, pics de froid}
+% =====================================================================
+\begin{frame}{Variable pont : 29 $\rightarrow$ 32 variables}
+  \begin{columns}[T]
+    \begin{column}{0.4\textwidth}
+      \small
+      \begin{block}{Trois variables ajoutées}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item \texttt{pont} : jour ouvré entre un férié et un week-end
+          \item \texttt{veille\_ferie}
+          \item \texttt{lendemain\_ferie}
+        \end{itemize}
+      \end{block}
+      \vspace{0.3em}
+      Connues des mois à l'avance : règle des 48\,h respectée.
+
+      \vspace{0.3em}
+      En 2024 : 10 mai (Ascension) et 16 août.
+    \end{column}
+    \begin{column}{0.56\textwidth}
+      \pause
+      \centering
+      \small
+      \setlength{\tabcolsep}{6pt}
+      \begin{tabular}{lrrr}
+        \toprule
+        2024, météo prévue & 29 var. & 32 var. & \rte{RTE J-1} \\
+        \midrule
+        MAE & 761 & \bon{744} & \rte{1\,382} \\
+        RMSE & 997 & \bon{978} & \rte{1\,703} \\
+        Biais & $-171$ & \bon{$-142$} & \\
+        Plus grosse erreur & 6\,358 & \bon{4\,742} & \rte{8\,170} \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{0.2em}
+      {\scriptsize\color{grisTexte} en MW, 8\,286 heures}
+
+      \pause
+      \vspace{0.8em}
+      \begin{tikzpicture}
+        \node[fill=fondCarte,rounded corners=3pt,text width=6.6cm,align=center,inner sep=6pt]
+          {\textbf{Heures de pont : erreur divisée par 2,5 à 4}\\[0.2em]
+           \small 2024 : 2\,497 $\rightarrow$ \bon{1\,014 MW}};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+
+  \pause
+  \source{À transmettre à Amine (XGBoost) et Maxime (CatBoost) : fonction \texttt{ponts\_et\_feries}, même jeu de variables pour les trois modèles.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Les erreurs extrêmes : la queue de la distribution}
+  \centering
+  \includegraphics[width=\linewidth,height=0.52\textheight,keepaspectratio]{lightgbm_13_queues_erreurs.png}
+
+  \pause
+  \vspace{0.2em}
+  \chiffre{4,7 GW}{plus grosse erreur}{RTE : 8,2 GW}\hspace{0.3cm}%
+  \chiffre{426 h}{erreur > 2 GW}{RTE : 1\,986 h}\hspace{0.3cm}%
+  \uncover<3->{\chiffre{63 h}{erreur > 3 GW}{RTE : 565 h}}
+
+  \source{Validation 2024, météo prévue, mêmes heures. Pires heures restantes : Noël et Ascension.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Problème : les arbres linéaires sont instables}
+  \begin{columns}[c]
+    \begin{column}{0.56\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1cm,y=0.0021cm]
+        % axe et grille
+        \foreach \v in {0,500,1000,1500} {
+          \draw[grisClair] (0,\v) -- (6.6,\v);
+          \node[anchor=east,font=\scriptsize,text=grisTexte] at (0,\v) {\v};
+        }
+        \node[rotate=90,font=\scriptsize,text=grisTexte] at (-0.85,750) {MAE (MW)};
+        % groupes : libellé, x, linéaires, normaux
+        \foreach \lab/\x/\lin/\nor in {2022/0.9/1387/1369, 2023/2.5/1395/863, 2024/4.1/700/725, {pics 2024}/5.7/1046/1362} {
+          \fill[bleuPOWER] (\x-0.55,0) rectangle (\x-0.03,\lin);
+          \node[font=\tiny,anchor=south] at (\x-0.29,\lin) {\lin};
+          \fill[grisTexte!60,visible on=<2->] (\x+0.03,0) rectangle (\x+0.55,\nor);
+          \node[font=\tiny,anchor=south,visible on=<2->] at (\x+0.29,\nor) {\nor};
+          \node[font=\scriptsize,anchor=north] at (\x,0) {\lab};
+        }
+        \draw (0,0) -- (6.6,0);
+        % légende
+        \fill[bleuPOWER] (0.3,1790) rectangle (0.55,1690);
+        \node[anchor=west,font=\scriptsize] at (0.6,1740) {arbres linéaires};
+        \fill[grisTexte!60,visible on=<2->] (3.3,1790) rectangle (3.55,1690);
+        \node[anchor=west,font=\scriptsize,visible on=<2->] at (3.6,1740) {arbres normaux};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \small
+      \begin{block}{Pli 2023}
+        Selon la graine, arrêt vers \mal{50 arbres}\\
+        MAE environ \mal{1\,870 MW}
+      \end{block}
+      \vspace{0.4em}
+      Ce n'est pas le pont : c'est l'arbre linéaire.
+
+      \pause\pause
+      \vspace{0.6em}
+      \begin{block}{Arbres normaux}
+        Stables sur les 3 graines\\
+        Mais \mal{moins bons sur les pics de froid}
+      \end{block}
+    \end{column}
+  \end{columns}
+
+  \source{Validation glissante, météo mesurée, 32 variables, moyenne de 3 graines (42, 1, 2). Pics : prévision > 75 GW, 136 heures.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Piste : changer de modèle selon la prévision}
+  \begin{columns}[c]
+    \begin{column}{0.42\textwidth}
+      \centering
+      \begin{tikzpicture}[x=0.15cm,y=2.2cm]
+        \draw[-{Stealth[length=2mm]}] (50,0) -- (92,0);
+        \draw[-{Stealth[length=2mm]}] (50,0) -- (50,1.2);
+        \foreach \g in {65,80} {
+          \draw[grisClair] (\g,0) -- (\g,1.05);
+          \node[font=\scriptsize,anchor=north] at (\g,0) {\g\,GW};
+        }
+        \node[font=\scriptsize,anchor=east] at (50,0) {0};
+        \node[font=\scriptsize,anchor=east] at (50,1) {1};
+        \draw[very thick,bleuPOWER] (50,0) -- (65,0) -- (80,1) -- (90,1);
+        \node[font=\scriptsize,align=center,anchor=north] at (71,-0.28) {consommation prévue};
+        \node[font=\scriptsize,anchor=south west] at (50,1.2) {poids des arbres linéaires};
+        \node[font=\scriptsize,text=grisTexte,align=center] at (58,0.5) {moyenne\\2 modèles\\normaux};
+        \node[font=\scriptsize,text=bleuPOWER,align=center] at (86,0.55) {arbres\\linéaires};
+      \end{tikzpicture}
+
+      \vspace{0.4em}
+      {\small Poids connu la veille.}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \pause
+      \centering
+      \small
+      \setlength{\tabcolsep}{5pt}
+      \begin{tabular}{lrrr}
+        \toprule
+        & MAE & Plus grosse & Pics \\
+        & 3 ans & erreur & 2024 \\
+        \midrule
+        Arbres linéaires seuls & 1\,067 & 7\,136 & \textbf{1\,070} \\
+        Moyenne 2 normaux & 982 & 6\,655 & 1\,181 \\
+        \textbf{Bascule 65-80 GW} & \bon{981} & \bon{6\,327} & \bon{1\,097} \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{0.2em}
+      {\scriptsize\color{grisTexte} en MW, moyenne de 3 graines}
+
+      \pause
+      \vspace{0.6em}
+      \raggedright
+      \begin{itemize}\setlength{\itemsep}{0.15em}
+        \item Stable comme les arbres normaux
+        \item Presque aussi bon sur les pics
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \pause
+  \vspace{0.1em}
+  \begin{tikzpicture}
+    \node[fill=orangeRTE!12,rounded corners=3pt,text width=13.6cm,inner sep=6pt,font=\small]
+      {\textbf{Piste, pas encore le modèle officiel.} Suite : choisir entre la bascule et la moyenne des 3 modèles,
+       l'intégrer, puis la valider sur 2024 en météo prévue.};
+  \end{tikzpicture}
+
+  \source{Validation glissante 2022-2024, météo mesurée. Moyenne 2 normaux : degrés-jours et résidu thermique.}
+\end{frame}
+
+% =====================================================================
+% Amine : XGBoost, erreurs extrêmes et pondération temporelle (diapos d'Amine, telles quelles)
+\intercalaire{Amine}{XGBoost : erreurs extrêmes, pondération temporelle}
+\diapo{equipe/amine_xgboost_ponderation.pdf}{1}
+\diapo{equipe/amine_xgboost_ponderation.pdf}{2}
+\diapo{equipe/amine_xgboost_ponderation.pdf}{3}
+\diapo{equipe/amine_xgboost_ponderation.pdf}{4}
+\diapo{equipe/amine_xgboost_ponderation.pdf}{5}
+\diapo{equipe/amine_xgboost_ponderation.pdf}{6}
+
+% =====================================================================
+% Maxime : conso par région et CatBoost avec les ponts (diapos de Maxime, telles quelles)
+\intercalaire{Maxime}{Conso par région dans la base, CatBoost avec les ponts}
+\diapo{equipe/maxime_regions_ponts.pdf}{1}
+\diapo{equipe/maxime_regions_ponts.pdf}{2}
+\diapo{equipe/maxime_regions_ponts.pdf}{3}
+
+% =====================================================================
+% Hugo : passage au régional (diapos de Hugo, telles quelles)
+\intercalaire{Hugo}{Passage au régional : un modèle par région, puis la somme}
+\diapo{equipe/hugo_regional.pdf}{1}
+\diapo{equipe/hugo_regional.pdf}{2}
+\diapo{equipe/hugo_regional.pdf}{3}
+
+% =====================================================================
+\begin{frame}{Les problèmes rencontrés}
+  \vspace*{-0.5em}
+  \centering
+  \scriptsize
+  \renewcommand{\arraystretch}{1.05}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{L{1.3cm}L{5.3cm}L{5.4cm}L{1.3cm}}
+    \toprule
+    \textbf{Qui} & \textbf{Problème} & \textbf{Ce qu'on a fait} & \textbf{État} \\
+    \midrule
+    Mohamed & Arbres linéaires instables : sur 2023, arrêt vers 50 arbres selon la graine (MAE environ 1\,870 MW) & Arbres normaux : stables sur les 3 graines & \regle \\
+    Mohamed & Arbres normaux moins bons sur les pics de froid (1\,362 MW contre 1\,046) & Bascule vers les arbres linéaires entre 65 et 80 GW prévus : 1\,097 MW. Pas encore dans le modèle officiel & \partiel \\
+    Mohamed, Hugo & File d'attente ECMWF : une demande à la fois par compte, 7 à 24\,h chacune & Téléchargement partagé à 5 : 2 parts sur 5 reçues ; plan B Open-Meteo pour 2024 & \partiel \\
+    \midrule
+    Maxime & RTE ne publie rien par région en 2012 & Conso régionale à partir de 2013 & \regle \\
+    Maxime & Base Neon gratuite limitée à 500 Mo & Table \texttt{conso\_region} à part : 407 Mo utilisés & \partiel \\
+    Maxime & Pas de prévision RTE de la veille par région ; Normandie sans rayonnement 2012-2022 & Comparaison à RTE seulement pour la France & \ouvert \\
+    \midrule
+    Amine & Erreurs extrêmes : pire erreur 13\,251 MW, 7,4 fois le RMSE ; poids anciens proches de zéro & Pondération temporelle : RMSE 1\,684 $\rightarrow$ 1\,619 MW ; plancher $c$ à tester & \partiel \\
+    Hugo & Moyenner la météo des régions fait perdre de la précision & Un modèle par région, puis la somme : erreur plus faible de 5 à 21\,\% (essai rapide) & \partiel \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Le planning jusqu'à la soutenance}
+  \vspace*{-0.2em}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \input{gantt.tex}
+  \end{tikzpicture}
+\end{frame}
+
+\end{document}

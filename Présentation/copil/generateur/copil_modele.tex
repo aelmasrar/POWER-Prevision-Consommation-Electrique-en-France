@@ -1,0 +1,171 @@
+% Projet POWER : comité de pilotage du 9 décembre 2026 (3 diapositives, 7 minutes, 2 orateurs)
+% Compiler avec tectonic ou pdfLaTeX. Généré par construire_copil.py (le Gantt est calculé
+% à partir des dates des tâches : ne pas modifier les coordonnées à la main).
+% Sources : planning du 1er décembre (Présentation/reglage_lightgbm), planning de base du
+% comité d'organisation (v6), journal/momo.md, resultats/queues_erreurs_lightgbm.csv.
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{amssymb}
+\usepackage{tikz}
+
+% ---------- Couleurs du projet (mêmes que les présentations précédentes) ----------
+\definecolor{bleuPOWER}{RGB}{51,51,170}
+\definecolor{grisBande}{RGB}{140,140,140}
+\definecolor{grisTexte}{RGB}{90,90,100}
+\definecolor{orangeRTE}{RGB}{217,105,43}
+\definecolor{vertBon}{RGB}{40,120,60}
+\definecolor{rougeMal}{RGB}{190,40,40}
+\definecolor{fondCarte}{RGB}{238,238,248}
+\definecolor{ganttFait}{RGB}{46,140,80}
+\definecolor{ganttCours}{RGB}{51,51,170}
+\definecolor{ganttVenir}{RGB}{205,205,215}
+\definecolor{ganttJalon}{RGB}{200,40,40}
+\definecolor{ganttBase}{RGB}{120,120,120}
+
+% ---------- Style : bandeau gris, titre sur fond bleu, numéro en haut à droite ----------
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=bleuPOWER}
+\setbeamersize{text margin left=0.5cm,text margin right=0.5cm}
+\setbeamertemplate{frametitle}{%
+  \vspace*{-0.2ex}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[grisBande] (current page.north west) rectangle ([yshift=-0.55cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.55cm,xshift=0.3cm]current page.north west)
+                     rectangle ([yshift=-1.55cm,xshift=-1.6cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.75cm,xshift=-1.25cm]current page.north east)
+                     rectangle ([yshift=-0.95cm,xshift=-1.05cm]current page.north east);
+    \node[anchor=west,text=white,font=\Large] at ([yshift=-1.05cm,xshift=0.7cm]current page.north west)
+         {\insertframetitle};
+    \node[text=bleuPOWER,font=\small] at ([yshift=-1.3cm,xshift=-0.75cm]current page.north east)
+         {\insertframenumber};
+    \node[anchor=south west,text=grisTexte,font=\tiny] at ([xshift=0.5cm,yshift=0.12cm]current page.south west)
+         {Projet POWER $\cdot$ comité de pilotage du 9 décembre 2026 $\cdot$ encadrants : E.~Grivel, A.~Leys};
+  \end{tikzpicture}%
+  \vspace*{1.1cm}%
+}
+
+% une carte de livrable : titre, état (couleur), description
+\newcommand{\livrable}[5]{%
+  \fill[fondCarte] (#1) rectangle ++(4.55,-0.9);
+  \node[anchor=north west,inner sep=0,font=\scriptsize\bfseries,text=bleuPOWER] at ($(#1)+(0.15,-0.15)$) {#2};
+  \node[anchor=north east,inner sep=0,font=\tiny\itshape,text=#4] at ($(#1)+(4.4,-0.17)$) {#3};
+  \node[anchor=north west,inner sep=0,font=\tiny,text=grisTexte,text width=4.25cm,align=left] at ($(#1)+(0.15,-0.5)$) {#5};}
+% un membre de l'équipe : rang, initiale, nom, rôle
+\newcommand{\membre}[4]{%
+  \fill[bleuPOWER] (0.22,-#1*0.78) circle (0.22);
+  \node[text=white,font=\scriptsize\bfseries] at (0.22,-#1*0.78) {#2};
+  \node[anchor=south west,inner sep=0,font=\scriptsize\bfseries] at (0.6,-#1*0.78+0.01) {#3};
+  \node[anchor=north west,inner sep=0,font=\tiny,text=grisTexte] at (0.6,-#1*0.78-0.06) {#4};}
+\usetikzlibrary{calc}
+% pas de coupure de mots dans les textes étroits
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\sloppy
+
+\begin{document}
+
+% =====================================================================
+% Diapo 1 : le projet, l'équipe, les livrables (1 min)
+\begin{frame}{Le projet POWER : l'équipe et les livrables}
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[anchor=south west,inner sep=0,text width=14.9cm,align=left,font=\small,text=grisTexte] at (0,0.75)
+      {\textbf{Objectif :} prévoir la veille la consommation électrique horaire de la France, mieux que RTE.};
+    % équipe
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (0,0.25) {L'équipe (5 élèves-ingénieurs)};
+    \draw[bleuPOWER] (0,0) -- (4.3,0);
+    \membre{0.7}{M}{Mohamed}{Chef de projet $\cdot$ LightGBM}
+    \membre{1.7}{H}{Hugo}{LightGBM $\cdot$ données météo, mesurée et prévue}
+    \membre{2.7}{A}{Amine}{XGBoost $\cdot$ tableau de bord}
+    \membre{3.7}{M}{Maxime}{Base de données $\cdot$ CatBoost $\cdot$ incertitude}
+    \membre{4.7}{Y}{Yassine}{XGBoost $\cdot$ séries temporelles, hybride}
+    % livrables
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (5.2,0.25) {Les livrables et leur état au comité};
+    \draw[bleuPOWER] (5.2,0) -- (14.9,0);
+    \livrable{5.2,-0.2}{Base de données}{terminée}{vertBon}{Conso, météo, calendrier, 2012-2025.}
+    \livrable{10.35,-0.2}{Météo prévue la veille}{en cours}{bleuPOWER}{2024 prête, ECMWF 2022-2024 en cours.}
+    \livrable{5.2,-1.3}{Trois modèles comparés}{réglage en cours}{bleuPOWER}{LightGBM, XGBoost, CatBoost.}
+    \livrable{10.35,-1.3}{Hybride et incertitude}{en cours}{bleuPOWER}{Combiner les modèles, intervalle de prévision.}
+    \livrable{5.2,-2.4}{Tableau de bord}{version simplifiée}{bleuPOWER}{Réel contre prévu, comparaison à RTE.}
+    \livrable{10.35,-2.4}{Document de suivi}{en cours}{bleuPOWER}{Journaux de bord, comptes rendus, heures.}
+  \end{tikzpicture}
+  \note{1 minute. Le projet, l'équipe (un rôle chacun), puis les six livrables et leur état.}
+\end{frame}
+
+% =====================================================================
+% Diapo 2 : planning révisé face au planning de base, heures (3 min)
+\begin{frame}{Planning au 9 décembre : soutenance du 20 janvier tenue}
+  \vspace*{0.05cm}
+  \begin{tikzpicture}[x=1cm,y=1cm,font=\tiny]
+    %%GANTT%%
+    % décalages et solutions
+    \begin{scope}[shift={(12.05,0.15)}]
+      \node[anchor=west,inner sep=0,font=\scriptsize\bfseries,text=bleuPOWER] at (0,0) {Décalages et solutions};
+      \draw[bleuPOWER] (0,-0.17) -- (2.95,-0.17);
+      \node[anchor=north west,inner sep=0,text width=2.95cm,align=left,font=\scriptsize] at (0,-0.35) {%
+        {\color{rougeMal}\bfseries Données : +49 j}\\[1pt]
+        {\color{grisTexte}File d'attente ECMWF}\\
+        {\color{bleuPOWER}$\rightarrow$ téléchargement à 5, plan B Open-Meteo}\\[8pt]
+        {\color{rougeMal}\bfseries Optimisation : +4 j}\\[1pt]
+        {\color{grisTexte}Attente de l'archive ECMWF}\\
+        {\color{bleuPOWER}$\rightarrow$ test 2025 du 5 au 8 janvier}\\[8pt]
+        {\color{rougeMal}\bfseries Heures : +120 h}\\[1pt]
+        {\color{grisTexte}Nettoyage, météo prévue}\\
+        {\color{bleuPOWER}$\rightarrow$ +24 h par membre}};
+    \end{scope}
+  \end{tikzpicture}
+  \note{3 minutes. En bleu gras, les 5 phases du planning de base (barre grise fine) ; dessous, les tâches du planning du 1er décembre mises à jour. Décalage de fin = fin révisée (dernière tâche de la phase) moins fin prévue au planning de base. Les phases à venir gardent leur budget d'heures initial.}
+\end{frame}
+
+% =====================================================================
+% Diapo 3 : indicateurs (3 min)
+\begin{frame}{Indicateurs : 46 \% d'erreur en moins que la prévision RTE}
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[anchor=south west,inner sep=0,text width=14.9cm,align=left,font=\small,text=grisTexte] at (0,0.75)
+      {Validation sur 2024, avec la météo prévue la veille.};
+    % qualité de la prévision
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (0,0.25) {Qualité de la prévision (LightGBM)};
+    \draw[bleuPOWER] (0,0) -- (6.6,0);
+    \foreach \k/\val/\lab/\rteval in {0/{744 MW}/{erreur moyenne par heure}/{RTE : 1\,382 MW},
+                             1/{4,7 GW}/{plus grosse erreur de l'année}/{RTE : 8,2 GW},
+                             2/{426 h}/{heures avec plus de 2 GW d'erreur}/{RTE : 1\,986 h}} {
+      \node[anchor=west,inner sep=0,font=\LARGE\bfseries,text=bleuPOWER] at (0,-0.55-\k*0.95) {\val};
+      \node[anchor=south west,inner sep=0,font=\scriptsize\bfseries] at (2.55,-0.55-\k*0.95+0.02) {\lab};
+      \node[anchor=north west,inner sep=0,font=\tiny,text=orangeRTE] at (2.55,-0.55-\k*0.95-0.07) {\rteval};
+    }
+    % erreur par saison
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (7.3,0.25) {Erreur moyenne par saison, 2024 (MW)};
+    \draw[bleuPOWER] (7.3,0) -- (14.9,0);
+    \begin{scope}[shift={(7.6,-2.85)}]
+      \draw[black!25] (0,0) -- (7.2,0);
+      \foreach \k/\sai/\lgb/\rte in {0/Hiver/958/1632, 1/Printemps/832/1553, 2/Été/577/1155, 3/Automne/658/1247} {
+        \fill[bleuPOWER] (\k*1.8+0.25,0) rectangle ++(0.55,\lgb/700);
+        \fill[orangeRTE] (\k*1.8+0.85,0) rectangle ++(0.55,\rte/700);
+        \node[above,font=\tiny,inner sep=1pt] at (\k*1.8+0.525,\lgb/700) {\lgb};
+        \node[above,font=\tiny,inner sep=1pt] at (\k*1.8+1.125,\rte/700) {\rte};
+        \node[below,font=\tiny,text=grisTexte] at (\k*1.8+0.825,0) {\sai};
+      }
+      \fill[bleuPOWER] (4.6,2.55) rectangle ++(0.25,0.12); \node[anchor=west,font=\tiny] at (4.88,2.61) {LightGBM};
+      \fill[orangeRTE] (5.95,2.55) rectangle ++(0.25,0.12); \node[anchor=west,font=\tiny] at (6.23,2.61) {RTE J-1};
+    \end{scope}
+    % suivi du projet
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (0,-3.45) {Suivi du projet};
+    \draw[bleuPOWER] (0,-3.7) -- (14.9,-3.7);
+    \foreach \k/\val/\lab in {0/{+18,5 \%}/{d'heures (770 h au lieu de 650)},
+                          1/{2}/{phases en retard},
+                          2/{2 sur 5}/{parts ECMWF reçues},
+                          3/{33 $\cdot$ 90}/{commits $\cdot$ entrées de journal}} {
+      \fill[fondCarte] (\k*3.78,-3.9) rectangle ++(3.55,-1.05);
+      \node[anchor=north west,inner sep=0,font=\Large\bfseries,text=bleuPOWER] at (\k*3.78+0.15,-4.03) {\val};
+      \node[anchor=north west,inner sep=0,font=\tiny,text=grisTexte,text width=3.25cm,align=left] at (\k*3.78+0.15,-4.55) {\lab};
+    }
+  \end{tikzpicture}
+  \note{3 minutes. Qualité de la prévision mesurée en météo prévue la veille ; l'écart avec RTE tient à toutes les saisons ; l'hiver reste le plus difficile. Puis le suivi du projet.}
+\end{frame}
+
+\end{document}

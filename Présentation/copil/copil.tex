@@ -1,0 +1,285 @@
+% Projet POWER : comité de pilotage du 9 décembre 2026 (3 diapositives, 7 minutes, 2 orateurs)
+% Compiler avec tectonic ou pdfLaTeX. Généré par construire_copil.py (le Gantt est calculé
+% à partir des dates des tâches : ne pas modifier les coordonnées à la main).
+% Sources : planning du 1er décembre (Présentation/reglage_lightgbm), planning de base du
+% comité d'organisation (v6), journal/momo.md, resultats/queues_erreurs_lightgbm.csv.
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{amssymb}
+\usepackage{tikz}
+
+% ---------- Couleurs du projet (mêmes que les présentations précédentes) ----------
+\definecolor{bleuPOWER}{RGB}{51,51,170}
+\definecolor{grisBande}{RGB}{140,140,140}
+\definecolor{grisTexte}{RGB}{90,90,100}
+\definecolor{orangeRTE}{RGB}{217,105,43}
+\definecolor{vertBon}{RGB}{40,120,60}
+\definecolor{rougeMal}{RGB}{190,40,40}
+\definecolor{fondCarte}{RGB}{238,238,248}
+\definecolor{ganttFait}{RGB}{46,140,80}
+\definecolor{ganttCours}{RGB}{51,51,170}
+\definecolor{ganttVenir}{RGB}{205,205,215}
+\definecolor{ganttJalon}{RGB}{200,40,40}
+\definecolor{ganttBase}{RGB}{120,120,120}
+
+% ---------- Style : bandeau gris, titre sur fond bleu, numéro en haut à droite ----------
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=bleuPOWER}
+\setbeamersize{text margin left=0.5cm,text margin right=0.5cm}
+\setbeamertemplate{frametitle}{%
+  \vspace*{-0.2ex}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[grisBande] (current page.north west) rectangle ([yshift=-0.55cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.55cm,xshift=0.3cm]current page.north west)
+                     rectangle ([yshift=-1.55cm,xshift=-1.6cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.75cm,xshift=-1.25cm]current page.north east)
+                     rectangle ([yshift=-0.95cm,xshift=-1.05cm]current page.north east);
+    \node[anchor=west,text=white,font=\Large] at ([yshift=-1.05cm,xshift=0.7cm]current page.north west)
+         {\insertframetitle};
+    \node[text=bleuPOWER,font=\small] at ([yshift=-1.3cm,xshift=-0.75cm]current page.north east)
+         {\insertframenumber};
+    \node[anchor=south west,text=grisTexte,font=\tiny] at ([xshift=0.5cm,yshift=0.12cm]current page.south west)
+         {Projet POWER $\cdot$ comité de pilotage du 9 décembre 2026 $\cdot$ encadrants : E.~Grivel, A.~Leys};
+  \end{tikzpicture}%
+  \vspace*{1.1cm}%
+}
+
+% une carte de livrable : titre, état (couleur), description
+\newcommand{\livrable}[5]{%
+  \fill[fondCarte] (#1) rectangle ++(4.55,-0.9);
+  \node[anchor=north west,inner sep=0,font=\scriptsize\bfseries,text=bleuPOWER] at ($(#1)+(0.15,-0.15)$) {#2};
+  \node[anchor=north east,inner sep=0,font=\tiny\itshape,text=#4] at ($(#1)+(4.4,-0.17)$) {#3};
+  \node[anchor=north west,inner sep=0,font=\tiny,text=grisTexte,text width=4.25cm,align=left] at ($(#1)+(0.15,-0.5)$) {#5};}
+% un membre de l'équipe : rang, initiale, nom, rôle
+\newcommand{\membre}[4]{%
+  \fill[bleuPOWER] (0.22,-#1*0.78) circle (0.22);
+  \node[text=white,font=\scriptsize\bfseries] at (0.22,-#1*0.78) {#2};
+  \node[anchor=south west,inner sep=0,font=\scriptsize\bfseries] at (0.6,-#1*0.78+0.01) {#3};
+  \node[anchor=north west,inner sep=0,font=\tiny,text=grisTexte] at (0.6,-#1*0.78-0.06) {#4};}
+\usetikzlibrary{calc}
+% pas de coupure de mots dans les textes étroits
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\sloppy
+
+\begin{document}
+
+% =====================================================================
+% Diapo 1 : le projet, l'équipe, les livrables (1 min)
+\begin{frame}{Le projet POWER : l'équipe et les livrables}
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[anchor=south west,inner sep=0,text width=14.9cm,align=left,font=\small,text=grisTexte] at (0,0.75)
+      {\textbf{Objectif :} prévoir la veille la consommation électrique horaire de la France, mieux que RTE.};
+    % équipe
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (0,0.25) {L'équipe (5 élèves-ingénieurs)};
+    \draw[bleuPOWER] (0,0) -- (4.3,0);
+    \membre{0.7}{M}{Mohamed}{Chef de projet $\cdot$ LightGBM}
+    \membre{1.7}{H}{Hugo}{LightGBM $\cdot$ données météo, mesurée et prévue}
+    \membre{2.7}{A}{Amine}{XGBoost $\cdot$ tableau de bord}
+    \membre{3.7}{M}{Maxime}{Base de données $\cdot$ CatBoost $\cdot$ incertitude}
+    \membre{4.7}{Y}{Yassine}{XGBoost $\cdot$ séries temporelles, hybride}
+    % livrables
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (5.2,0.25) {Les livrables et leur état au comité};
+    \draw[bleuPOWER] (5.2,0) -- (14.9,0);
+    \livrable{5.2,-0.2}{Base de données}{terminée}{vertBon}{Conso, météo, calendrier, 2012-2025.}
+    \livrable{10.35,-0.2}{Météo prévue la veille}{en cours}{bleuPOWER}{2024 prête, ECMWF 2022-2024 en cours.}
+    \livrable{5.2,-1.3}{Trois modèles comparés}{réglage en cours}{bleuPOWER}{LightGBM, XGBoost, CatBoost.}
+    \livrable{10.35,-1.3}{Hybride et incertitude}{en cours}{bleuPOWER}{Combiner les modèles, intervalle de prévision.}
+    \livrable{5.2,-2.4}{Tableau de bord}{version simplifiée}{bleuPOWER}{Réel contre prévu, comparaison à RTE.}
+    \livrable{10.35,-2.4}{Document de suivi}{en cours}{bleuPOWER}{Journaux de bord, comptes rendus, heures.}
+  \end{tikzpicture}
+  \note{1 minute. Le projet, l'équipe (un rôle chacun), puis les six livrables et leur état.}
+\end{frame}
+
+% =====================================================================
+% Diapo 2 : planning révisé face au planning de base, heures (3 min)
+\begin{frame}{Planning au 9 décembre : soutenance du 20 janvier tenue}
+  \vspace*{0.05cm}
+  \begin{tikzpicture}[x=1cm,y=1cm,font=\tiny]
+    \node[anchor=south west,text=grisTexte,inner sep=1pt] at (3.600,0.02) {oct.};
+    \node[anchor=south west,text=grisTexte,inner sep=1pt] at (4.705,0.02) {nov.};
+    \node[anchor=south west,text=grisTexte,inner sep=1pt] at (5.775,0.02) {déc.};
+    \node[anchor=south west,text=grisTexte,inner sep=1pt] at (6.880,0.02) {janv.};
+    \node[anchor=south east,align=right,text=grisTexte,inner sep=1pt,font=\fontsize{5}{5.5}\selectfont] at (8.35,0.02) {h\\initial};
+    \node[anchor=south east,align=right,text=grisTexte,inner sep=1pt,font=\fontsize{5}{5.5}\selectfont] at (8.9,0.02) {h\\révisé};
+    \node[anchor=south east,align=right,text=grisTexte,inner sep=1pt,font=\fontsize{5}{5.5}\selectfont] at (9.55,0.02) {écart\\heures};
+    \node[anchor=south east,align=right,text=grisTexte,inner sep=1pt,font=\fontsize{5}{5.5}\selectfont] at (10.25,0.02) {fin\\prévue};
+    \node[anchor=south east,align=right,text=grisTexte,inner sep=1pt,font=\fontsize{5}{5.5}\selectfont] at (10.95,0.02) {fin\\révisée};
+    \node[anchor=south east,align=right,text=grisTexte,inner sep=1pt,font=\fontsize{5}{5.5}\selectfont] at (11.75,0.02) {décalage\\de fin};
+    \node[anchor=west,inner sep=0,text=bleuPOWER,font=\tiny\bfseries] at (0,-0.200) {Données et qualité};
+    \fill[ganttBase] (3.600,-0.230) rectangle (4.741,-0.170);
+    \node[anchor=east,inner sep=0,text=grisTexte,font=\tiny\bfseries] at (8.35,-0.200) {150};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries] at (8.9,-0.200) {270};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=rougeMal] at (9.55,-0.200) {+120};
+    \node[anchor=east,inner sep=0,font=\tiny,text=grisTexte] at (10.25,-0.200) {02/11};
+    \node[anchor=east,inner sep=0,font=\tiny] at (10.95,-0.200) {21/12};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=rougeMal] at (11.75,-0.200) {+49 j};
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-0.430) {Base, météo, calendrier};
+    \fill[ganttFait] (3.600,-0.495) rectangle (5.133,-0.365);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-0.660) {Features historiques};
+    \fill[ganttFait] (4.990,-0.725) rectangle (5.490,-0.595);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-0.890) {Tempo (testé, retiré)};
+    \fill[ganttFait] (5.240,-0.955) rectangle (5.383,-0.825);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-1.120) {Météo prévue Open-Meteo};
+    \fill[ganttFait] (5.240,-1.185) rectangle (5.561,-1.055);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-1.350) {Météo prévue ECMWF};
+    \fill[ganttCours] (5.490,-1.415) rectangle (6.488,-1.285);
+    \node[anchor=west,inner sep=0,text=bleuPOWER,font=\tiny\bfseries] at (0,-1.580) {Modèles et ablation};
+    \fill[ganttBase] (4.705,-1.610) rectangle (6.274,-1.550);
+    \node[anchor=east,inner sep=0,text=grisTexte,font=\tiny\bfseries] at (8.35,-1.580) {250};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries] at (8.9,-1.580) {250};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (9.55,-1.580) {0};
+    \node[anchor=east,inner sep=0,font=\tiny,text=grisTexte] at (10.25,-1.580) {15/12};
+    \node[anchor=east,inner sep=0,font=\tiny] at (10.95,-1.580) {14/12};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (11.75,-1.580) {\textminus{}1 j};
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-1.810) {EDA face à SHAP};
+    \fill[ganttFait] (5.240,-1.875) rectangle (5.561,-1.745);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-2.040) {Corrélations (Pearson)};
+    \fill[ganttFait] (5.561,-2.105) rectangle (5.775,-1.975);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-2.270) {3 modèles};
+    \fill[ganttFait] (4.990,-2.335) rectangle (5.561,-2.205);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-2.500) {Sélection (SHAP, Pearson)};
+    \fill[ganttFait] (5.347,-2.565) rectangle (5.775,-2.435);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-2.730) {Réglage sur 3 années};
+    \fill[ganttCours] (5.347,-2.795) rectangle (6.238,-2.665);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-2.960) {Incertitude};
+    \fill[ganttCours] (5.240,-3.025) rectangle (6.238,-2.895);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-3.190) {Distribution des erreurs};
+    \fill[ganttFait] (5.597,-3.255) rectangle (5.953,-3.125);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-3.420) {Variable \og pont\fg{}};
+    \fill[ganttFait] (5.597,-3.485) rectangle (5.953,-3.355);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-3.650) {Valeurs extrêmes};
+    \fill[ganttCours] (5.775,-3.715) rectangle (6.238,-3.585);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-3.880) {AR 48 h puis hybride};
+    \fill[ganttCours] (5.561,-3.945) rectangle (6.238,-3.815);
+    \node[anchor=west,inner sep=0,text=bleuPOWER,font=\tiny\bfseries] at (0,-4.110) {Optimisation, test 2025};
+    \fill[ganttBase] (6.238,-4.140) rectangle (6.987,-4.080);
+    \node[anchor=east,inner sep=0,text=grisTexte,font=\tiny\bfseries] at (8.35,-4.110) {50};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries] at (8.9,-4.110) {50};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (9.55,-4.110) {0};
+    \node[anchor=east,inner sep=0,font=\tiny,text=grisTexte] at (10.25,-4.110) {04/01};
+    \node[anchor=east,inner sep=0,font=\tiny] at (10.95,-4.110) {08/01};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=rougeMal] at (11.75,-4.110) {+4 j};
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-4.340) {Validation en météo prévue};
+    \fill[ganttVenir] (6.488,-4.405) rectangle (6.987,-4.275);
+    \node[anchor=west,inner sep=0,text=grisTexte,font=\tiny] at (0.15,-4.570) {Test final 2025};
+    \fill[ganttVenir] (7.023,-4.635) rectangle (7.130,-4.505);
+    \node[anchor=west,inner sep=0,text=bleuPOWER,font=\tiny\bfseries] at (0,-4.800) {Tableau de bord};
+    \fill[ganttBase] (4.955,-4.770) rectangle (7.522,-4.715);
+    \fill[ganttCours] (4.990,-4.895) rectangle (7.379,-4.805);
+    \node[anchor=east,inner sep=0,text=grisTexte,font=\tiny\bfseries] at (8.35,-4.800) {100};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries] at (8.9,-4.800) {100};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (9.55,-4.800) {0};
+    \node[anchor=east,inner sep=0,font=\tiny,text=grisTexte] at (10.25,-4.800) {19/01};
+    \node[anchor=east,inner sep=0,font=\tiny] at (10.95,-4.800) {15/01};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (11.75,-4.800) {\textminus{}4 j};
+    \node[anchor=west,inner sep=0,text=bleuPOWER,font=\tiny\bfseries] at (0,-5.030) {Rapport et soutenance};
+    \fill[ganttBase] (6.737,-5.000) rectangle (7.557,-4.945);
+    \fill[ganttVenir] (6.737,-5.125) rectangle (7.557,-5.035);
+    \node[anchor=east,inner sep=0,text=grisTexte,font=\tiny\bfseries] at (8.35,-5.030) {100};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries] at (8.9,-5.030) {100};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (9.55,-5.030) {0};
+    \node[anchor=east,inner sep=0,font=\tiny,text=grisTexte] at (10.25,-5.030) {20/01};
+    \node[anchor=east,inner sep=0,font=\tiny] at (10.95,-5.030) {20/01};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (11.75,-5.030) {0 j};
+    \node[anchor=west,inner sep=0,text=bleuPOWER,font=\tiny\bfseries] at (0,-5.260) {Jalons};
+    \fill[ganttJalon] (6.060,-5.260) +(0,0.09) -- +(0.07,0) -- +(0,-0.09) -- +(-0.07,0) -- cycle;
+    \fill[ganttJalon] (7.557,-5.260) +(0,0.09) -- +(0.07,0) -- +(0,-0.09) -- +(-0.07,0) -- cycle;
+    \draw[black!12] (0,-1.465) -- (11.75,-1.465);
+    \draw[black!12] (0,-3.995) -- (11.75,-3.995);
+    \draw[black!12] (0,-4.685) -- (11.75,-4.685);
+    \draw[black!12] (0,-4.915) -- (11.75,-4.915);
+    \draw[black!12] (0,-5.145) -- (11.75,-5.145);
+    \draw[black!10] (3.600,0) -- (3.600,-5.375);
+    \draw[black!10] (4.705,0) -- (4.705,-5.375);
+    \draw[black!10] (5.775,0) -- (5.775,-5.375);
+    \draw[black!10] (6.880,0) -- (6.880,-5.375);
+    \draw[orangeRTE,thick,dashed] (6.060,0) -- (6.060,-5.275);
+    \draw[bleuPOWER] (0,0) -- (11.75,0);
+    \node[anchor=west,inner sep=1pt,fill=white,font=\tiny\bfseries,text=ganttJalon] at (6.150,-5.260) {COPIL, 9 déc.};
+    \node[anchor=west,inner sep=1pt,fill=white,font=\tiny\bfseries,text=ganttJalon] at (7.647,-5.260) {soutenance, 20 janv.};
+    \draw[black,semithick] (0,-5.375) -- (11.75,-5.375);
+    \node[anchor=west,inner sep=0,font=\tiny\bfseries] at (0,-5.545) {Total};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (8.35,-5.545) {650};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=black] at (8.9,-5.545) {770};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=rougeMal] at (9.55,-5.545) {+120};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (10.25,-5.545) {20/01};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=black] at (10.95,-5.545) {20/01};
+    \node[anchor=east,inner sep=0,font=\tiny\bfseries,text=grisTexte] at (11.75,-5.545) {0 j};
+    \fill[ganttBase] (0,-5.935) rectangle (0.35,-5.875); \node[anchor=west,inner sep=1pt,font=\tiny,text=grisTexte] at (0.38,-5.905) {planning de base};
+    \fill[ganttFait] (2.55,-5.970) rectangle (2.9,-5.840); \node[anchor=west,inner sep=1pt,font=\tiny,text=grisTexte] at (2.9299999999999997,-5.905) {terminé};
+    \fill[ganttCours] (4.02,-5.970) rectangle (4.369999999999999,-5.840); \node[anchor=west,inner sep=1pt,font=\tiny,text=grisTexte] at (4.3999999999999995,-5.905) {en cours};
+    \fill[ganttVenir] (5.609999999999999,-5.970) rectangle (5.959999999999999,-5.840); \node[anchor=west,inner sep=1pt,font=\tiny,text=grisTexte] at (5.989999999999999,-5.905) {à venir};
+    \fill[ganttJalon] (7.1499999999999995,-5.905) +(0,0.09) -- +(0.07,0) -- +(0,-0.09) -- +(-0.07,0) -- cycle; \node[anchor=west,inner sep=1pt,font=\tiny,text=grisTexte] at (7.259999999999999,-5.905) {jalon};
+    % décalages et solutions
+    \begin{scope}[shift={(12.05,0.15)}]
+      \node[anchor=west,inner sep=0,font=\scriptsize\bfseries,text=bleuPOWER] at (0,0) {Décalages et solutions};
+      \draw[bleuPOWER] (0,-0.17) -- (2.95,-0.17);
+      \node[anchor=north west,inner sep=0,text width=2.95cm,align=left,font=\scriptsize] at (0,-0.35) {%
+        {\color{rougeMal}\bfseries Données : +49 j}\\[1pt]
+        {\color{grisTexte}File d'attente ECMWF}\\
+        {\color{bleuPOWER}$\rightarrow$ téléchargement à 5, plan B Open-Meteo}\\[8pt]
+        {\color{rougeMal}\bfseries Optimisation : +4 j}\\[1pt]
+        {\color{grisTexte}Attente de l'archive ECMWF}\\
+        {\color{bleuPOWER}$\rightarrow$ test 2025 du 5 au 8 janvier}\\[8pt]
+        {\color{rougeMal}\bfseries Heures : +120 h}\\[1pt]
+        {\color{grisTexte}Nettoyage, météo prévue}\\
+        {\color{bleuPOWER}$\rightarrow$ +24 h par membre}};
+    \end{scope}
+  \end{tikzpicture}
+  \note{3 minutes. En bleu gras, les 5 phases du planning de base (barre grise fine) ; dessous, les tâches du planning du 1er décembre mises à jour. Décalage de fin = fin révisée (dernière tâche de la phase) moins fin prévue au planning de base. Les phases à venir gardent leur budget d'heures initial.}
+\end{frame}
+
+% =====================================================================
+% Diapo 3 : indicateurs (3 min)
+\begin{frame}{Indicateurs : 46 \% d'erreur en moins que la prévision RTE}
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[anchor=south west,inner sep=0,text width=14.9cm,align=left,font=\small,text=grisTexte] at (0,0.75)
+      {Validation sur 2024, avec la météo prévue la veille.};
+    % qualité de la prévision
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (0,0.25) {Qualité de la prévision (LightGBM)};
+    \draw[bleuPOWER] (0,0) -- (6.6,0);
+    \foreach \k/\val/\lab/\rteval in {0/{744 MW}/{erreur moyenne par heure}/{RTE : 1\,382 MW},
+                             1/{4,7 GW}/{plus grosse erreur de l'année}/{RTE : 8,2 GW},
+                             2/{426 h}/{heures avec plus de 2 GW d'erreur}/{RTE : 1\,986 h}} {
+      \node[anchor=west,inner sep=0,font=\LARGE\bfseries,text=bleuPOWER] at (0,-0.55-\k*0.95) {\val};
+      \node[anchor=south west,inner sep=0,font=\scriptsize\bfseries] at (2.55,-0.55-\k*0.95+0.02) {\lab};
+      \node[anchor=north west,inner sep=0,font=\tiny,text=orangeRTE] at (2.55,-0.55-\k*0.95-0.07) {\rteval};
+    }
+    % erreur par saison
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (7.3,0.25) {Erreur moyenne par saison, 2024 (MW)};
+    \draw[bleuPOWER] (7.3,0) -- (14.9,0);
+    \begin{scope}[shift={(7.6,-2.85)}]
+      \draw[black!25] (0,0) -- (7.2,0);
+      \foreach \k/\sai/\lgb/\rte in {0/Hiver/958/1632, 1/Printemps/832/1553, 2/Été/577/1155, 3/Automne/658/1247} {
+        \fill[bleuPOWER] (\k*1.8+0.25,0) rectangle ++(0.55,\lgb/700);
+        \fill[orangeRTE] (\k*1.8+0.85,0) rectangle ++(0.55,\rte/700);
+        \node[above,font=\tiny,inner sep=1pt] at (\k*1.8+0.525,\lgb/700) {\lgb};
+        \node[above,font=\tiny,inner sep=1pt] at (\k*1.8+1.125,\rte/700) {\rte};
+        \node[below,font=\tiny,text=grisTexte] at (\k*1.8+0.825,0) {\sai};
+      }
+      \fill[bleuPOWER] (4.6,2.55) rectangle ++(0.25,0.12); \node[anchor=west,font=\tiny] at (4.88,2.61) {LightGBM};
+      \fill[orangeRTE] (5.95,2.55) rectangle ++(0.25,0.12); \node[anchor=west,font=\tiny] at (6.23,2.61) {RTE J-1};
+    \end{scope}
+    % suivi du projet
+    \node[anchor=west,inner sep=0,font=\small\bfseries,text=bleuPOWER] at (0,-3.45) {Suivi du projet};
+    \draw[bleuPOWER] (0,-3.7) -- (14.9,-3.7);
+    \foreach \k/\val/\lab in {0/{+18,5 \%}/{d'heures (770 h au lieu de 650)},
+                          1/{2}/{phases en retard},
+                          2/{2 sur 5}/{parts ECMWF reçues},
+                          3/{33 $\cdot$ 90}/{commits $\cdot$ entrées de journal}} {
+      \fill[fondCarte] (\k*3.78,-3.9) rectangle ++(3.55,-1.05);
+      \node[anchor=north west,inner sep=0,font=\Large\bfseries,text=bleuPOWER] at (\k*3.78+0.15,-4.03) {\val};
+      \node[anchor=north west,inner sep=0,font=\tiny,text=grisTexte,text width=3.25cm,align=left] at (\k*3.78+0.15,-4.55) {\lab};
+    }
+  \end{tikzpicture}
+  \note{3 minutes. Qualité de la prévision mesurée en météo prévue la veille ; l'écart avec RTE tient à toutes les saisons ; l'hiver reste le plus difficile. Puis le suivi du projet.}
+\end{frame}
+
+\end{document}
