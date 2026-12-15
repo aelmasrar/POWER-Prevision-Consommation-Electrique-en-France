@@ -1,8 +1,8 @@
 """
 CatBoost : national contre régional, validation 2022-2024 sur météo prévue la veille.
-Réglage de Maxime (catboost_v5_ponts.py, choisi par la validation 3 ans de catboost_v3) :
-profondeur 6, l2_leaf_reg 30, pas 0,05, arrêt anticipé (200 arbres) sur 2021. La région est
-passée en variable catégorielle, que CatBoost encode lui-même. Voir regional_commun.py pour la méthode.
+Aucun script CatBoost n'était dans le dépôt : réglages standards de CatBoost pour une grosse
+régression (profondeur 8, pas 0,06), arrêt anticipé sur 2021. La région est passée en
+variable catégorielle, que CatBoost encode lui-même. Voir regional_commun.py pour la méthode.
 
 Lancer (depuis le dossier du dépôt) :
     python code/modeles/regional_catboost.py            # complet
@@ -34,6 +34,12 @@ class Modele:
 
     def predict(self, X):
         return self.m.predict(texte(X, self.cat))
+
+    def shap(self, X):
+        """Valeurs SHAP (natives de CatBoost), une colonne par variable."""
+        from catboost import Pool
+        pool = Pool(texte(X, self.cat), cat_features=self.cat or None)
+        return self.m.get_feature_importance(pool, type="ShapValues")[:, :-1]
 
 
 def entrainer(X, y, X_arret, y_arret, cat, refit_sur=None, rapide=False):

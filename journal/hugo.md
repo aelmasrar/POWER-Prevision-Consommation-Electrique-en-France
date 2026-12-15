@@ -255,3 +255,35 @@
 - **Résultat** : Marche (Chromium, aucune erreur).
 - **Chiffres** : pendant le zoom (1,2 s, rendu sans carte graphique) : 11 images et pire pause de 250 ms avant, 37 images et pire pause de 67 ms après (28 images après l'ajout du verre plus flou).
 - **Suite** : aucune.
+
+## 2026-12-16 : dashboard, deuxième design à comparer (v2)
+
+- **Objectif** : proposer un design plus sobre, plus mystérieux et plus « pro », à comparer en local avec la version actuelle avant de choisir (rien n'est mis en ligne).
+- **Ce qui a été fait** : `dashboard/public/v2/` (index.html, style.css, app.js ; mêmes données que la v1). Fond presque noir avec trame de points, nappe de lumière qui dérive lentement et vignettage ; régions lumineuses (vert → jaune → rouge) avec un halo sans filtre (zoom fluide) et un pouls sur la région choisie ; titre très fin, chiffres clés en colonne à droite sans cadre ; onglets soulignés au lieu de capsules ; frise de la période toujours visible en bas ; analyses dans un panneau latéral qui s'ouvre à droite. Mêmes fonctions que la v1. Ouverture : `http://localhost:8080/v2/`, la v1 reste sur `http://localhost:8080/`.
+- **Résultat** : Marche (Chromium, ordinateur et téléphone, aucune erreur).
+- **Chiffres** : aucun.
+- **Suite** : choisir entre v1 et v2 ; garder la gagnante à la racine de `dashboard/public/` avant de déployer.
+
+## 2026-12-16 : dashboard v2, chiffres de la carte en noir
+
+- **Objectif** : les chiffres blancs avec une ombre sur la carte étaient peu lisibles et peu esthétiques.
+- **Ce qui a été fait** : dans `dashboard/public/v2/style.css`, chiffres en noir très gras (Inter Tight 800), sans ombre ni contour ; noms des régions en noir plus léger au-dessus.
+- **Résultat** : Marche.
+- **Chiffres** : aucun.
+- **Suite** : aucune.
+
+## 2026-12-16 : importance des variables (SHAP) dans les modèles régionaux et le dashboard
+
+- **Objectif** : montrer quelles variables pèsent le plus dans les prévisions, pour le modèle régional et le national.
+- **Ce qui a été fait** : `regional_commun.py` calcule maintenant les valeurs SHAP (TreeSHAP natif de chaque bibliothèque) sur 4 000 heures tirées au hasard dans 2022-2024 (météo prévue), en MW, et le sens de chaque variable (corrélation entre la variable et son effet), pour le national et le régional ; ajout d'une méthode `shap` dans `regional_xgboost.py`, `regional_catboost.py` et `regional_lightgbm.py`. `construire_dashboard.py` les met dans `meta.json`. Nouvelle carte « Ce qui pèse le plus dans les prévisions (SHAP) » dans les analyses de `dashboard/public/v2/` : part de chaque variable, couleur par famille (passé de la conso, météo, calendrier, région, événements), flèche ↑/↓ pour le sens, choix du modèle et régional / national. Essais rapides relancés pour avoir les SHAP.
+- **Résultat** : Partiel. Marche pour XGBoost et CatBoost. Pas de SHAP pour LightGBM : ses arbres linéaires (`linear_tree=True`) ne le permettent pas (erreur LightGBM « not implemented for linear trees ») ; la carte l'indique.
+- **Chiffres** : essai rapide, régional, top 5 : XGBoost conso il y a 7 jours 19,3 %, conso il y a 48 h 12,1 %, température lissée 24 h 11,6 %, heure 11,1 %, week-end 7,6 % ; CatBoost conso il y a 48 h 16,8 %, température lissée 24 h 13,5 %, heure 12,1 %, conso il y a 7 jours 12,1 %, jour de la semaine 8,0 %. Par famille (XGBoost régional) : passé de la conso 38 %, calendrier 31 %, météo 25 %, région 5 %, événements 1 %.
+- **Suite** : pour LightGBM, SHAP possible seulement avec des arbres normaux ; à voir avec Momo.
+
+## 2026-12-16 : v2 du dashboard choisie comme version finale
+
+- **Objectif** : garder le design v2 (sombre, épuré) comme dashboard final et le mettre en ligne.
+- **Ce qui a été fait** : les fichiers de `dashboard/public/v2/` passent à la racine de `dashboard/public/` (chemins vers `data/` et `lib/` corrigés) ; l'ancienne version est rangée dans `poubelle/dashboard_v1b/`. Le dossier `v2/` vide reste (suppression non autorisée), sans effet. Testé en local : aucune erreur.
+- **Résultat** : Marche en local ; mise en ligne par `firebase deploy --only hosting` depuis `dashboard/`.
+- **Chiffres** : aucun.
+- **Suite** : après le calcul complet et le test 2025, relancer `construire_dashboard.py` puis redéployer.

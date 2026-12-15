@@ -12,10 +12,10 @@ const sg = v => !Number.isFinite(v) ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "")
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const $ = id => document.getElementById(id);
 const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-const COUL_M = ["#8f91ff", "#39d0bb", "#f0a93b"];
-const NAT = "#8a96a1", INK = "#eef2f5", MUTE = "#9aa7b2";
+const COUL_M = ["#a5a7ff", "#4fe0c8", "#ffb547"];
+const NAT = "#7d8894", INK = "#eef2f6", MUTE = "#7d8894";
 // vert (faible) -> jaune (moyen) -> rouge (fort), en passant par l'orange pour un dégradé régulier
-const SPECTRE = d3.interpolateRgbBasis(["#1f9e63", "#55c271", "#c8d65b", "#f4d35e", "#f39a3f", "#e5383b"]);
+const SPECTRE = d3.interpolateRgbBasis(["#22c97a", "#6fd86a", "#d4e05a", "#ffd166", "#ff9640", "#ff4d4d"]);
 
 let D, NR, NM, NH, ND, REEL, PRED, NAT_P, JOUR, HEURE, jour0, moisJ, ouvreJ;
 const S = {m: 0, mode: "conso", d0: 0, d1: 0, jours: "tous", heure: -1, zone: -1};
@@ -158,17 +158,10 @@ function construireCarte() {
   svg = d3.select("#carte");
   feats = D.geo.features;
   const defs = svg.append("defs");
-  const lum = defs.append("linearGradient").attr("id", "lumiere").attr("x1", "0").attr("y1", "0").attr("x2", "1").attr("y2", "1");
-  lum.append("stop").attr("offset", "0").attr("stop-color", "#fff").attr("stop-opacity", 0.30);
-  lum.append("stop").attr("offset", "0.45").attr("stop-color", "#fff").attr("stop-opacity", 0.02);
-  lum.append("stop").attr("offset", "1").attr("stop-color", "#000").attr("stop-opacity", 0.32);
   monde = svg.append("g").attr("class", "monde");
-  // halo et ombre portée : flous calculés une seule fois dans une image (un filtre SVG serait
-  // recalculé à chaque image du zoom, c'est ce qui le rendait saccadé)
-  monde.append("image").attr("class", "ombres").attr("preserveAspectRatio", "none").attr("pointer-events", "none");
-  monde.append("path").attr("class", "epaisseur").attr("fill", "#0d1218");
+  // halo lumineux : un trait large et transparent sous chaque région (pas de filtre, le zoom reste fluide)
+  monde.append("g").attr("class", "halos");
   monde.append("g").attr("class", "regions");
-  monde.append("path").attr("class", "eclairage").attr("fill", "url(#lumiere)").attr("pointer-events", "none");
   monde.append("g").attr("class", "etiq");
   zoom = d3.zoom().scaleExtent([1, 8]).on("zoom", ev => {
     monde.attr("transform", ev.transform);
@@ -179,12 +172,11 @@ function construireCarte() {
   const ro = new ResizeObserver(placer); ro.observe(svg.node());
 }
 function zoneVisible() {
-  const W = innerWidth, H = innerHeight, bas = parseFloat(getComputedStyle(document.body).getPropertyValue("--bas")) || 300;
-  const etroit = W < 900;
-  const haut = etroit ? $("zone").offsetHeight + 20 : 30;
-  const gauche = etroit ? 10 : Math.min(470, W * 0.3), droite = etroit ? 10 : 370;
-  const bas2 = bas + (etroit ? 150 : 80);
-  return [[gauche, haut], [Math.max(gauche + 100, W - droite), Math.max(haut + 100, H - bas2)]];
+  const W = innerWidth, H = innerHeight, etroit = W < 900;
+  if (etroit) { const haut = $("zone").offsetHeight + 30; return [[14, haut], [W - 14, Math.max(haut + 100, H - 262)]]; }
+  const ouvert = !document.body.classList.contains("replie");
+  const droite = ouvert ? 560 : 300, gauche = Math.min(360, W * 0.22);
+  return [[gauche, 130], [Math.max(gauche + 200, W - droite), H - 150]];
 }
 function placer() {
   const box = zoneVisible();
@@ -193,15 +185,14 @@ function placer() {
   svg.classed("petit", box[1][0] - box[0][0] < 520);
   const tout = {type: "FeatureCollection", features: feats};
   const dTout = chemin(tout);
-  cuireOmbres(dTout);
-  monde.select(".epaisseur").attr("d", dTout).attr("transform", "translate(3,6)");
-  monde.select(".eclairage").attr("d", dTout);
+  monde.select(".halos").selectAll("path").data(feats.filter(f => idx(f) >= 0), f => f.properties.code).join("path")
+    .attr("class", "halo").attr("d", chemin).attr("stroke", f => f.__c || "#334");
   const reg = monde.select(".regions").selectAll("path").data(feats, f => f.properties.code).join("path")
     .attr("d", chemin)
     .attr("class", f => idx(f) >= 0 ? "reg" : "reg hors")
     .attr("tabindex", f => idx(f) >= 0 ? 0 : null)
     .attr("role", f => idx(f) >= 0 ? "button" : null)
-    .attr("fill", f => idx(f) >= 0 ? (f.__c || "#334") : "#2a3138");
+    .attr("fill", f => idx(f) >= 0 ? (f.__c || "#334") : null).attr("stroke", f => idx(f) >= 0 ? (f.__c || "#334") : null);
   reg.on("mousemove", (ev, f) => bulle(ev, f)).on("mouseleave", () => { $("bulle").style.opacity = 0; })
     .on("click", (ev, f) => { ev.stopPropagation(); const z = idx(f); if (z >= 0) choisir(S.zone === z ? -1 : z); })
     .on("keydown", (ev, f) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); const z = idx(f); if (z >= 0) choisir(S.zone === z ? -1 : z); } });
@@ -222,22 +213,6 @@ function placer() {
   colorer(false);
   if (S.zone >= 0) zoomer(S.zone, false);
 }
-function cuireOmbres(d) {
-  const W = svg.node().clientWidth, H = svg.node().clientHeight, r = Math.min(2, devicePixelRatio || 1);
-  const c = document.createElement("canvas");
-  c.width = Math.round(W * r); c.height = Math.round(H * r);
-  const x = c.getContext("2d");
-  x.scale(r, r);
-  const p = new Path2D(d), loin = W + 4000;   // la forme est dessinée hors champ, seule son ombre floue retombe dans l'image
-  const flou = (couleur, alpha, sigma, dx, dy) => {
-    x.save(); x.globalAlpha = alpha; x.shadowColor = couleur; x.shadowBlur = sigma * 2 * r;
-    x.shadowOffsetX = (loin + dx) * r; x.shadowOffsetY = dy * r;
-    x.translate(-loin, 0); x.fillStyle = "#000"; x.fill(p); x.restore();
-  };
-  flou("#5c7d9c", 0.45, 30, 0, 0);   // halo bleuté
-  flou("#000", 0.75, 14, 10, 22);    // ombre portée, lumière du haut à gauche
-  monde.select(".ombres").attr("x", 0).attr("y", 0).attr("width", W).attr("height", H).attr("href", c.toDataURL("image/png"));
-}
 const idx = f => D.regions.findIndex(r => r.code === f.properties.code);
 const DECALE = {IDF: [0, 2], CVL: [-4, 10], PAC: [6, 4], NOR: [8, 6], HDF: [4, 10], GES: [14, 0], BRE: [10, 2], PDL: [-2, 4]};
 
@@ -249,7 +224,9 @@ function colorer(anime = true) {
   sel.each(function (f) { f.__c = couleur(valeur(idx(f))); })
     .classed("eteinte", f => S.zone >= 0 && idx(f) !== S.zone)
     .attr("aria-label", f => `${D.regions[idx(f)].nom} : ${fmtMode(valeur(idx(f)))}`);
-  (anime ? sel.transition().duration(DUREE).ease(d3.easeCubicInOut) : sel).attr("fill", f => f.__c);
+  (anime ? sel.transition().duration(DUREE).ease(d3.easeCubicInOut) : sel).attr("fill", f => f.__c).attr("stroke", f => d3.color(f.__c).brighter(0.6).formatHex());
+  const halos = monde.select(".halos").selectAll("path").classed("eteinte", f => S.zone >= 0 && idx(f) !== S.zone).classed("sel", f => idx(f) === S.zone);
+  (anime ? halos.transition().duration(DUREE).ease(d3.easeCubicInOut) : halos).attr("stroke", f => f.__c);
   monde.selectAll(".etiq g").each(function (d) {
     const v = valeur(d.z);
     d3.select(this).select(".val").text(fmtMode(v));
@@ -318,9 +295,9 @@ function majZone() {
   compte($("k-conso"), conso, v => v >= 10000 ? f1(v / 1000) + " GW" : f0(v) + " MW");
   const n = valeur(z, "normale", h);
   compte($("k-norm"), n, v => sg(v) + " %");
-  $("k-norm").style.color = n > 1 ? "#ff7a6b" : n < -1 ? "#6fd49a" : INK;
+  $("k-norm").style.color = n > 1 ? "#ff6b6b" : n < -1 ? "#4fe08f" : INK;
   compte($("k-err"), valeur(z, "erreur", h), v => f1(v) + " %");
-  let lab = `erreur ${D.modeles[S.m].nom}` + (h < 0 ? "" : ` à ${h} h`);
+  let lab = `Erreur ${D.modeles[S.m].nom}` + (h < 0 ? "" : ` à ${h} h`);
   if (z < 0) {
     const nat = h < 0 ? met(R.fra.nat[S.m]).mape : (R.fra.natErrN[S.m][h] ? R.fra.natErr[S.m][h] / R.fra.natErrN[S.m][h] * 100 : NaN);
     lab += ` · national ${f1(nat)}\u00a0%`;
@@ -336,10 +313,10 @@ const CARTONS = [
   {id: "duel", titre: "National ou régional ?"},
   {id: "classement", titre: "Classement des régions"},
   {id: "grille", titre: "Erreur par région et par modèle"},
-  {id: "frise", titre: "Conso de la France, jour par jour"},
+  {id: "shap", titre: "Ce qui pèse le plus dans les prévisions (SHAP)"},
 ];
 function construireGraphes() {
-  $("rail").innerHTML = CARTONS.map((c, i) => `<article class="carton verre" id="c-${c.id}" style="animation-delay:${0.15 + i * 0.07}s"><h2>${esc(c.titre)}</h2><div class="sous" id="s-${c.id}"></div><div class="corps" id="b-${c.id}"></div></article>`).join("");
+  $("rail").innerHTML = CARTONS.map((c, i) => `<article class="carton" id="c-${c.id}"><h2>${esc(c.titre)}</h2><div class="sous" id="s-${c.id}"></div><div class="corps" id="b-${c.id}"></div></article>`).join("");
   const rail = $("rail");
   const pas = () => rail.querySelector(".carton").offsetWidth + 14;
   $("prec").addEventListener("click", () => rail.scrollBy({left: -pas(), behavior: REDUIT ? "auto" : "smooth"}));
@@ -352,7 +329,7 @@ function svgDans(id) {
   const b = $("b-" + id);
   b.innerHTML = "";
   const s = d3.select(b).append("svg");
-  const w = b.clientWidth, h = Math.max(120, b.clientHeight - 4);
+  const w = b.clientWidth, h = Math.max(id === "frise" ? 30 : 120, b.clientHeight - 4);
   s.attr("viewBox", `0 0 ${w} ${h}`).attr("height", h);
   return {s, w, h};
 }
@@ -489,21 +466,20 @@ function grFrise() {
     }
     friseFr = {v: Array.from(tot, (x, k) => n[k] ? x / n[k] / 1000 : NaN), couv};
   }
-  $("s-frise").textContent = "GW · glisser pour choisir la période · trait clair : jours notés (météo prévue disponible)";
-  const mg = {l: 34, r: 8, t: 6, b: 30};
+  $("s-frise").textContent = "Conso France 2022-2024 · glisser pour choisir la période";
+  const mg = {l: 4, r: 4, t: 4, b: 18};
   const x = d3.scaleLinear().domain([0, ND]).range([mg.l, w - mg.r]);
   const y = d3.scaleLinear().domain(d3.extent(friseFr.v)).nice().range([h - mg.b, mg.t]);
-  axeY(s, y, mg.l, w - mg.r, v => f0(v));
   const aire = d3.area().defined(Number.isFinite).x((_, k) => x(k + 0.5)).y0(h - mg.b).y1(v => y(v));
   const gid = "fr" + Math.random().toString(36).slice(2);
   const lg = s.append("defs").append("linearGradient").attr("id", gid).attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 1);
-  lg.append("stop").attr("offset", 0).attr("stop-color", "#e5383b").attr("stop-opacity", 0.55);
-  lg.append("stop").attr("offset", 0.5).attr("stop-color", "#f4d35e").attr("stop-opacity", 0.25);
-  lg.append("stop").attr("offset", 1).attr("stop-color", "#1f9e63").attr("stop-opacity", 0.1);
-  s.append("path").datum(friseFr.v).attr("fill", `url(#${gid})`).attr("stroke", INK).attr("stroke-width", 0.8).attr("d", aire);
+  lg.append("stop").attr("offset", 0).attr("stop-color", "#ff4d4d").attr("stop-opacity", 0.30);
+  lg.append("stop").attr("offset", 0.5).attr("stop-color", "#ffd166").attr("stop-opacity", 0.10);
+  lg.append("stop").attr("offset", 1).attr("stop-color", "#22c97a").attr("stop-opacity", 0.0);
+  s.append("path").datum(friseFr.v).attr("fill", `url(#${gid})`).attr("stroke", "rgba(255,255,255,.75)").attr("stroke-width", 0.7).attr("d", aire);
   s.append("g").selectAll("rect").data(Array.from(friseFr.couv).map((c, k) => c ? k : -1).filter(k => k >= 0)).join("rect")
-    .attr("x", k => x(k)).attr("width", Math.max(1, x(1) - x(0))).attr("y", h - mg.b + 3).attr("height", 3).attr("fill", INK).attr("opacity", 0.6);
-  [2022, 2023, 2024].forEach(a => [0, 6].forEach(mo => { const k = jourDe(`${a}-${String(mo + 1).padStart(2, "0")}-01`); s.append("text").attr("x", x(k) + 2).attr("y", h - 8).text(mo === 0 ? String(a) : MOIS[mo]).attr("font-weight", mo === 0 ? 600 : 400); }));
+    .attr("x", k => x(k)).attr("width", Math.max(1, x(1) - x(0))).attr("y", h - mg.b + 2).attr("height", 1.5).attr("fill", INK).attr("opacity", 0.45);
+  [2022, 2023, 2024].forEach(a => [0, 6].forEach(mo => { const k = jourDe(`${a}-${String(mo + 1).padStart(2, "0")}-01`); s.append("text").attr("x", x(k) + 2).attr("y", h - 2).text(mo === 0 ? String(a) : MOIS[mo]).attr("fill", mo === 0 ? INK : MUTE); }));
   const brosse = d3.brushX().extent([[mg.l, mg.t], [w - mg.r, h - mg.b]]).on("end", ev => {
     if (!ev.sourceEvent) return;
     if (!ev.selection) { poserPeriode(0, ND - 1, "tout"); return; }
@@ -511,9 +487,45 @@ function grFrise() {
     poserPeriode(Math.max(0, Math.floor(a)), Math.min(ND - 1, Math.max(Math.floor(a), Math.ceil(b) - 1)), "");
   });
   const gb = s.append("g").call(brosse).call(brosse.move, [x(S.d0), x(S.d1 + 1)]);
-  gb.select(".selection").attr("fill", "#f4d35e").attr("fill-opacity", 0.14).attr("stroke", "#f4d35e");
+  gb.select(".selection").attr("fill", "#fff").attr("fill-opacity", 0.06).attr("stroke", "rgba(255,255,255,.5)").attr("stroke-width", 0.8);
 }
-function majGraphes() { grSerie(); grHeure(); grModeles(); grDuel(); grClassement(); grGrille(); grFrise(); }
+const NOMS_VAR = {lag_48h: "Conso il y a 48 h", lag_168h: "Conso il y a 7 jours", moy_7j_48h: "Conso moyenne des 7 derniers jours",
+  temperature_c: "Température", temp_moy_24h: "Température lissée 24 h", temp_moy_72h: "Température lissée 72 h",
+  humidite_pct: "Humidité", vent_ms: "Vent", rayonnement_wm2: "Rayonnement solaire", ensoleillement_min: "Ensoleillement",
+  precipitation_mm: "Pluie", heure: "Heure", jour_semaine: "Jour de la semaine", jour_annee: "Jour de l'année", mois: "Mois",
+  est_weekend: "Week-end", est_ferie: "Jour férié", est_pont: "Pont", vacances_zone_a: "Vacances zone A",
+  vacances_zone_b: "Vacances zone B", vacances_zone_c: "Vacances zone C", vacances_region: "Vacances de la région",
+  nb_zones_vacances: "Zones en vacances", periode_noel: "Semaine de Noël", fin_annee: "Fin d'année",
+  evt_energie: "Crise de l'énergie", evt_sanitaire: "Covid (confinements)", region: "Région"};
+const FAMILLE = v => v.startsWith("lag_") || v.startsWith("moy_") ? ["Passé de la conso", "#a5a7ff"]
+  : ["temperature_c", "temp_moy_24h", "temp_moy_72h", "humidite_pct", "vent_ms", "rayonnement_wm2", "ensoleillement_min", "precipitation_mm"].includes(v) ? ["Météo", "#4fe08f"]
+  : v.startsWith("evt_") ? ["Événements", "#ff9640"] : v === "region" ? ["Région", "#ffd166"] : ["Calendrier", "#7fb8ff"];
+let shapM = null, shapA = "regional";
+function grShap() {
+  const dispo = D.shap || {};
+  const ids = D.modeles.map(m => m.id);
+  if (!shapM || !(dispo[shapM] && dispo[shapM][shapA])) shapM = ids.find(i => dispo[i] && dispo[i][shapA]) || ids[0];
+  const choixM = `<div class="seg mini" role="radiogroup" aria-label="Modèle">${D.modeles.map((m, i) => { const ok = dispo[m.id] && Object.keys(dispo[m.id]).length; return `<input type="radio" name="shap-m" id="shap-${m.id}" value="${m.id}" ${m.id === shapM ? "checked" : ""} ${ok ? "" : "disabled"}><label for="shap-${m.id}" ${ok ? "" : 'style="opacity:.35;cursor:not-allowed"'}><span class="pastille" style="background:${COUL_M[i]}"></span>${esc(m.nom)}</label>`; }).join("")}</div>`;
+  const choixA = `<div class="seg mini" role="radiogroup" aria-label="Architecture"><input type="radio" name="shap-a" id="shap-reg" value="regional" ${shapA === "regional" ? "checked" : ""}><label for="shap-reg">Régional</label><input type="radio" name="shap-a" id="shap-nat" value="national" ${shapA === "national" ? "checked" : ""}><label for="shap-nat">National</label></div>`;
+  const d = dispo[shapM] && dispo[shapM][shapA];
+  $("s-shap").textContent = "Part de chaque variable dans les prévisions 2022-2024 (moyenne des |valeurs SHAP|) · ↑ fait monter la conso prévue quand la variable augmente, ↓ la fait baisser";
+  let corps = "";
+  if (!d) corps = `<p class="cle">SHAP n'est pas disponible pour LightGBM : ses arbres linéaires ne le permettent pas. Choisir XGBoost ou CatBoost.</p>`;
+  else {
+    const tot = Object.values(d.mw).reduce((x, y) => x + y, 0) || 1;
+    const lignes = Object.entries(d.mw).map(([v, mw]) => ({v, mw, part: mw / tot * 100, sens: d.sens ? d.sens[v] : null})).sort((x, y) => y.mw - x.mw);
+    const max = lignes[0].part;
+    const fam = {};
+    lignes.forEach(l => { const [f] = FAMILLE(l.v); fam[f] = (fam[f] || 0) + l.part; });
+    corps = `<div class="cle" style="margin-bottom:8px">${Object.entries(fam).sort((x, y) => y[1] - x[1]).map(([f, p]) => `<span><span class="pastille" style="background:${FAMILLE(f === "Passé de la conso" ? "lag_" : f === "Météo" ? "temperature_c" : f === "Événements" ? "evt_" : f === "Région" ? "region" : "heure")[1]}"></span> ${esc(f)} ${f0(p)} %</span>`).join("")}</div>` +
+      lignes.map(l => { const [, c] = FAMILLE(l.v); const fl = l.sens == null || Math.abs(l.sens) < 0.2 ? "" : l.sens > 0 ? "↑" : "↓"; return `<div class="rang shap"><span>${esc(NOMS_VAR[l.v] || l.v)} <span class="sens">${fl}</span></span><span><div class="b" data-w="${l.part / max * 100}" style="width:0;background:${c};color:${c}"></div></span><span class="x num">${f1(l.part)} %</span></div>`; }).join("");
+  }
+  $("b-shap").innerHTML = choixM + choixA + corps;
+  $("b-shap").querySelectorAll("input[name=shap-m]").forEach(e => e.addEventListener("change", () => { shapM = e.value; grShap(); }));
+  $("b-shap").querySelectorAll("input[name=shap-a]").forEach(e => e.addEventListener("change", () => { shapA = e.value; grShap(); }));
+  requestAnimationFrame(() => $("b-shap").querySelectorAll("[data-w]").forEach(e => { e.style.width = e.dataset.w + "%"; }));
+}
+function majGraphes() { grSerie(); grHeure(); grModeles(); grDuel(); grClassement(); grGrille(); grShap(); }
 
 // ------------------------------------------------------------------ réglages
 const j = (a, m, d) => Math.round((new Date(a, m, d) - jour0) / 864e5);
@@ -548,10 +560,10 @@ function construireReglages() {
   addEventListener("keydown", e => { if (e.key === "Escape") filtres(false); });
   $("replier").addEventListener("click", () => {
     const r = document.body.classList.toggle("replie");
-    $("replier").textContent = r ? "Analyses" : "Fermer les analyses";
+    $("replier").textContent = r ? "Analyses" : "Fermer";
     if (!r) majGraphes();
     $("replier").setAttribute("aria-expanded", String(!r));
-    setTimeout(placerAnime, 20);
+    setTimeout(placerAnime, 560);
   });
   // journée type : curseur et lecture
   const curseur = $("heure");
@@ -586,7 +598,7 @@ function arreter() {
 }
 function toutMaj(recalcul) {
   if (recalcul) calculer();
-  colorer(); majZone(); resumeFiltres();
+  colorer(); majZone(); resumeFiltres(); grFrise();
   if (!document.body.classList.contains("replie")) majGraphes();
 }
 function resumeFiltres() {
@@ -609,7 +621,8 @@ async function demarrer() {
   calculer();
   construireCarte();
   construireGraphes();
-  majZone(); resumeFiltres();
+  majZone(); resumeFiltres(); grFrise();
+  new ResizeObserver(() => grFrise()).observe($("b-frise"));
   if (D.rapide) $("zone-sous").title = "Résultats d'un essai rapide : à remplacer par le calcul complet";
   const c = $("chargement"); c.style.opacity = 0; setTimeout(() => c.remove(), 650);
 }

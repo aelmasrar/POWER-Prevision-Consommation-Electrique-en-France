@@ -300,6 +300,29 @@ def lancer(nom: str, entrainer, rapide: bool = False) -> None:
                             variables=feats)
         log(f"{archi} : {modele.n_arbres} arbres, {time.time() - t0:.0f} s")
 
+        # SHAP : poids moyen de chaque variable dans les prévisions de 2022-2024 (météo prévue),
+        # sur 4 000 heures tirées au hasard (le calcul exact sur tout serait très long)
+        an_p = annee_locale(tab_p.index)
+        lignes = np.flatnonzero(np.isin(an_p, list(ANNEES_VALID)) & tab_p["temperature_c"].notna().to_numpy())
+        sv = None
+        if len(lignes) and hasattr(modele, "shap"):
+            tirage = np.random.default_rng(0).choice(lignes, size=min(4000, len(lignes)), replace=False)
+            Xs = tab_p.iloc[np.sort(tirage)][feats]
+            try:
+                sv = np.asarray(modele.shap(Xs), dtype="float64") * tab_p.iloc[np.sort(tirage)]["echelle"].to_numpy()[:, None]
+            except Exception as e:   # LightGBM à arbres linéaires : SHAP pas disponible
+                log(f"{archi} : SHAP impossible ({e})")
+        if sv is not None:
+            infos[archi]["shap_mw"] = {f: float(v) for f, v in zip(feats, np.abs(sv).mean(axis=0))}
+            # sens : corrélation entre la valeur de la variable et son effet (+ : plus elle monte, plus la conso prévue monte)
+            sens = {}
+            for k, f in enumerate(feats):
+                x = pd.to_numeric(Xs[f], errors="coerce") if f != "region" else None
+                ok = x.notna().to_numpy() if x is not None else None
+                sens[f] = float(np.corrcoef(x.to_numpy()[ok], sv[ok, k])[0, 1]) if x is not None and ok.sum() > 10 and np.std(sv[ok, k]) > 0 and np.std(x.to_numpy()[ok]) > 0 else None
+            infos[archi]["shap_sens"] = sens
+            log(f"{archi} : SHAP calculé sur {len(Xs)} heures")
+
         val = np.isin(an, list(ANNEES_VALID))
         for meteo, tab in (("mesuree", tab_o), ("prevue", tab_p)):
             facteur = tab.loc[val, "echelle"].to_numpy()

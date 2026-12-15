@@ -4,41 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboard POWER</title>
-<meta name="claude:search" content="Tableau de bord du projet POWER : une carte de France plein écran, éclairée et texturée, dont les 12 régions passent du vert au jaune puis au rouge selon leur consommation électrique, l'écart à la normale ou l'erreur des modèles LightGBM, XGBoost et CatBoost. Cliquer une région zoome dessus ; une journée type s'anime heure par heure ; des cartes de graphiques translucides défilent sur la carte.">
+<meta name="claude:search" content="Tableau de bord du projet POWER, version sombre et épurée : une carte lumineuse des 12 régions de France sur fond noir, colorée du vert au rouge selon la consommation électrique, l'écart à la normale ou l'erreur des modèles LightGBM, XGBoost et CatBoost. Une frise 2022-2024 en bas sert à choisir la période ; les analyses s'ouvrent dans un panneau latéral.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@200;300;400;500;800&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="replie">
 
-<div id="fond" aria-hidden="true"></div>
+<div id="fond" aria-hidden="true"><div class="nappe"></div></div>
 <svg id="carte" role="group" aria-label="Carte des régions de France métropolitaine"></svg>
-<div id="grain" aria-hidden="true"></div>
+<div id="voile" aria-hidden="true"></div>
 
 <header id="zone">
+  <div class="marque">POWER</div>
   <div class="ligne-zone">
-    <button id="retour" class="rond" hidden aria-label="Revenir à la France">←</button>
+    <button id="retour" class="discret" hidden aria-label="Revenir à la France">←</button>
     <h1 id="zone-nom">France</h1>
   </div>
   <p id="zone-sous">12 régions · du 1 janv. 2022 au 31 déc. 2024</p>
-  <div class="kpis">
-    <div class="kpi"><div class="v" id="k-conso">–</div><div class="l">conso moyenne</div></div>
-    <div class="kpi"><div class="v" id="k-norm">–</div><div class="l">vs normale</div></div>
-    <div class="kpi"><div class="v" id="k-err">–</div><div class="l" id="k-err-l">erreur du modèle</div></div>
-  </div>
 </header>
 
 <div id="barre">
-  <div class="seg verre" role="radiogroup" aria-label="Couleur de la carte">
+  <div class="onglets" role="radiogroup" aria-label="Couleur de la carte">
     <input type="radio" name="mode" id="mode-conso" value="conso" checked><label for="mode-conso">Conso</label>
     <input type="radio" name="mode" id="mode-habitant" value="habitant"><label for="mode-habitant">Par habitant</label>
     <input type="radio" name="mode" id="mode-normale" value="normale"><label for="mode-normale">Vs normale</label>
     <input type="radio" name="mode" id="mode-erreur" value="erreur"><label for="mode-erreur">Erreur</label>
   </div>
-  <button id="ouvrir-filtres" class="verre pilule" aria-expanded="false" aria-controls="reglages"><span id="filtres-resume">Filtres</span></button>
+  <button id="ouvrir-filtres" class="discret" aria-expanded="false" aria-controls="reglages"><span id="filtres-resume">Filtres</span> <span aria-hidden="true">▾</span></button>
 </div>
 
-<aside id="reglages" class="verre" aria-label="Filtres" hidden>
+<aside id="reglages" class="panneau" aria-label="Filtres" hidden>
   <div class="grp"><span>Modèle</span><div class="seg" id="seg-modele" role="radiogroup" aria-label="Modèle"></div></div>
   <div class="grp"><span>Période</span>
     <select id="preset" aria-label="Période toute prête"></select>
@@ -53,21 +49,33 @@
   </div>
 </aside>
 
+<section id="lecture-chiffres" aria-label="Chiffres clés">
+  <div class="kpi"><div class="l">Conso moyenne</div><div class="v" id="k-conso">–</div></div>
+  <div class="kpi"><div class="l">Par rapport à la normale</div><div class="v" id="k-norm">–</div></div>
+  <div class="kpi"><div class="l" id="k-err-l">Erreur du modèle</div><div class="v" id="k-err">–</div></div>
+</section>
+
 <div id="legende" aria-live="polite"></div>
 
-<div id="journee" class="verre">
-  <button id="lecture" class="rond" aria-label="Animer la journée type">▶</button>
-  <div class="curseur">
-    <label for="heure" id="heure-lab">Toute la journée</label>
-    <input type="range" id="heure" min="-1" max="23" step="1" value="-1" aria-describedby="heure-lab">
+<footer id="bas">
+  <div id="journee">
+    <button id="lecture" class="rond" aria-label="Animer la journée type">▶</button>
+    <div class="curseur">
+      <label for="heure" id="heure-lab">Toute la journée</label>
+      <input type="range" id="heure" min="-1" max="23" step="1" value="-1" aria-describedby="heure-lab">
+    </div>
   </div>
-</div>
+  <div class="frise">
+    <div class="sous" id="s-frise"></div>
+    <div class="corps" id="b-frise"></div>
+  </div>
+  <button id="replier" class="discret" aria-expanded="false" aria-controls="graphes">Analyses</button>
+</footer>
 
-<section id="graphes" aria-label="Graphiques">
-  <button class="fleche" id="prec" aria-label="Graphique précédent">‹</button>
+<section id="graphes" class="panneau" aria-label="Analyses">
+  <button class="fleche" id="prec" hidden aria-label="Précédent">‹</button>
   <div id="rail"></div>
-  <button class="fleche" id="suiv" aria-label="Graphique suivant">›</button>
-  <button id="replier" class="verre pilule" aria-expanded="false">Analyses</button>
+  <button class="fleche" id="suiv" hidden aria-label="Suivant">›</button>
 </section>
 
 <div id="bulle" role="tooltip"></div>

@@ -29,6 +29,10 @@ class Modele:
     def predict(self, X):
         return self.m.predict(X)
 
+    def shap(self, X):
+        """Valeurs SHAP (TreeSHAP natif de LightGBM), une colonne par variable."""
+        return self.m.predict(X, pred_contrib=True)[:, :-1]
+
 
 def entrainer(X, y, X_arret, y_arret, cat, refit_sur=None, rapide=False):
     params = dict(PARAMS, learning_rate=0.1) if rapide else PARAMS

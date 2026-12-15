@@ -107,6 +107,10 @@ def main() -> None:
         "normale": np.round(normale).astype(int).ravel().tolist(),
         "geo": json.loads((RACINE / "donnees" / "geo" / "regions_france.geojson").read_text()),
         "rapide": any(s.get("rapide") for s in scores.values()),
+        # SHAP : poids moyen (MW) et sens de chaque variable, par modèle et par architecture
+        "shap": {nom: {archi: {"mw": info.get("shap_mw"), "sens": info.get("shap_sens")}
+                       for archi, info in sc.get("entrainement", {}).items() if info.get("shap_mw")}
+                 for nom, sc in scores.items()},
         "genere": dt.date.today().isoformat(),
     }
     DATA.mkdir(parents=True, exist_ok=True)
