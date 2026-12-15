@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard POWER</title>
+<meta name="claude:search" content="Tableau de bord du projet POWER de prévision de la consommation électrique régionale en France. Une carte des 12 régions se colore selon la tension sur la consommation, l'erreur ou le biais des modèles LightGBM, XGBoost et CatBoost, sur une période, des heures et des types de jour réglables. On compare les trois modèles région par région et l'approche nationale à l'approche régionale.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2428);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#56606a,#9aa5ae);--line:light-dark(#c3cad1,#333a40);--red:#e8251a;--cold:light-dark(#2f6fa3,#5b9fd6);--neutre:light-dark(#eef0f2,#2a3035);--m0:light-dark(#4446c8,#8f91ff);--m1:light-dark(#0b8577,#3cc8b4);--m2:light-dark(#b07800,#e6b03c);--nat:light-dark(#8a939b,#7d8790)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+.band{padding-inline:max(16px,3vw);max-width:1480px;margin-inline:auto}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding-block:22px 14px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(28px,3.4vw,44px)}
+header p{margin:6px 0 0;color:var(--mute);max-width:70ch}
+#etat{font-size:14px;color:var(--mute)}
+</style>
+<header class="band">
+  <div>
+    <h1>Consommation électrique par région, 2022–2024</h1>
+    <p id="sous-titre">Ce que les trois modèles du projet POWER ont prévu la veille, avec la météo prévue, comparé à ce que RTE a mesuré.</p>
+  </div>
+  <div id="etat">Chargement des données…</div>
+</header>
+
+<style>
+.reglages{background:var(--bg);padding-block:10px;border-bottom:1px solid var(--line)}
+@media(min-width:901px){.reglages{position:sticky;top:0;z-index:5}}
+.reglages .rang{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:end}
+.grp{display:flex;flex-direction:column;gap:4px}
+.grp>span{font-size:13px;color:var(--mute)}
+.seg{display:flex;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg label{min-height:38px;display:flex;align-items:center;gap:7px;padding:0 12px;border-radius:7px;cursor:pointer;font-size:15px;white-space:nowrap}
+.seg input:checked+label{background:var(--ink);color:var(--bg)}
+.seg input:focus-visible+label{outline:2px solid var(--red);outline-offset:1px}
+.pastille{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+select{font:inherit;font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+select:focus-visible{outline:2px solid var(--red)}
+.heures{display:flex;gap:6px;align-items:center}
+</style>
+<section class="reglages" aria-label="Réglages">
+  <div class="band rang">
+    <div class="grp"><span>Modèle</span>
+      <div class="seg" id="seg-modele" role="radiogroup" aria-label="Modèle"></div>
+    </div>
+    <div class="grp"><span>Couleur de la carte</span>
+      <div class="seg" id="seg-mode" role="radiogroup" aria-label="Couleur de la carte">
+        <input type="radio" name="mode" id="mode-tension" value="tension" checked><label for="mode-tension">Tension sur la conso</label>
+        <input type="radio" name="mode" id="mode-erreur" value="erreur"><label for="mode-erreur">Erreur du modèle</label>
+        <input type="radio" name="mode" id="mode-biais" value="biais"><label for="mode-biais">Biais du modèle</label>
+      </div>
+    </div>
+    <div class="grp"><span>Jours</span>
+      <div class="seg" role="radiogroup" aria-label="Jours">
+        <input type="radio" name="jours" id="jours-tous" value="tous" checked><label for="jours-tous">Tous</label>
+        <input type="radio" name="jours" id="jours-ouvres" value="ouvres"><label for="jours-ouvres">Ouvrés</label>
+        <input type="radio" name="jours" id="jours-repos" value="repos"><label for="jours-repos">Week-ends et fériés</label>
+      </div>
+    </div>
+    <div class="grp"><span>Heures (Paris)</span>
+      <div class="heures">
+        <select id="h0" aria-label="Première heure"></select><span>à</span><select id="h1" aria-label="Dernière heure"></select>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.frise{padding-block:12px 4px}
+.frise .tete{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.frise h2{font-size:17px}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.presets button{font:inherit;font-size:14px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.presets button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.presets button:focus-visible{outline:2px solid var(--red)}
+#frise{width:100%;height:96px;display:block;margin-top:6px}
+#frise .selection{fill:var(--red);fill-opacity:.08;stroke:var(--red)}
+.note{font-size:13px;color:var(--mute)}
+</style>
+<section class="band frise" aria-label="Période">
+  <div class="tete">
+    <h2 id="periode-titre">Période</h2>
+    <div class="presets" id="presets"></div>
+  </div>
+  <svg id="frise" role="img" aria-label="Consommation France jour par jour, 2022 à 2024 ; glisser pour choisir la période"></svg>
+  <div class="note">Glisser sur la frise pour choisir une période. Trait sombre sous la courbe : jours où la météo prévue existe, donc où les modèles sont notés.</div>
+</section>
+
+<style>
+.coeur{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;padding-block:14px}
+@media(max-width:900px){.coeur{grid-template-columns:minmax(0,1fr)}}
+.carte,.detail{background:var(--panel);border-radius:14px;padding:16px}
+.carte{position:relative}
+@media(min-width:901px){.carte{position:sticky;top:calc(var(--haut,150px) + 12px);align-self:start}}
+#carte{width:100%;display:block;aspect-ratio:1/0.95}
+#carte path.reg{stroke:var(--panel);stroke-width:1.2;cursor:pointer}
+#carte path.reg:hover,#carte path.reg:focus{stroke:var(--ink);stroke-width:2;outline:none}
+#carte path.sel{stroke:var(--ink);stroke-width:2.6}
+#carte path.hors{fill:var(--neutre);stroke:var(--panel)}
+#carte text{font-size:12px;pointer-events:none;paint-order:stroke;stroke-width:3px;stroke-linejoin:round}
+#carte text.v{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:15px}
+.legende{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.legende .barre{height:12px;flex:1 1 160px;max-width:300px;border-radius:6px}
+.carte h2{font-size:20px;margin-bottom:4px}
+.carte .explique{font-size:14px;color:var(--mute);margin:0 0 6px}
+#bulle{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.4;max-width:290px;opacity:0;transition:opacity .12s;z-index:3}
+#bulle b{font-size:14px}
+#bulle table{border-collapse:collapse;margin-top:6px;width:100%}
+#bulle td,#bulle th{padding:2px 6px 2px 0;text-align:right;font-weight:500}
+#bulle th{opacity:.7;font-weight:400}
+#bulle td:first-child,#bulle th:first-child{text-align:left}
+</style>
+<main class="band coeur">
+  <section class="carte" aria-labelledby="carte-titre">
+    <h2 id="carte-titre">Tension sur la consommation</h2>
+    <p class="explique" id="carte-explique"></p>
+    <svg id="carte" role="group" aria-label="Carte des régions de France métropolitaine"></svg>
+    <div class="legende" id="legende"></div>
+    <div id="bulle" role="tooltip"></div>
+  </section>
+
+<style>
+.detail{display:flex;flex-direction:column;gap:14px}
+.detail .tete{display:flex;justify-content:space-between;gap:10px;align-items:start;flex-wrap:wrap}
+.detail h2{font-size:clamp(24px,2.4vw,32px)}
+.retour{font:inherit;font-size:14px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.chiffres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.chiffre{border-top:3px solid var(--ink);padding-top:6px}
+.chiffre .val{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:clamp(24px,2.6vw,36px);line-height:1.05}
+.chiffre .lab{font-size:13px;color:var(--mute)}
+.chiffre.alerte{border-color:var(--red)}
+.chiffre.alerte .val{color:var(--red)}
+.chiffre.froid{border-color:var(--cold)}
+.chiffre.froid .val{color:var(--cold)}
+table.modeles{width:100%;border-collapse:collapse;font-size:15px}
+table.modeles th{font-weight:500;color:var(--mute);font-size:13px;text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}
+table.modeles td{text-align:right;padding:7px 6px;border-bottom:1px solid var(--line)}
+table.modeles th:first-child,table.modeles td:first-child{text-align:left}
+table.modeles tr.actif td{background:light-dark(#f2f4f6,#262c31)}
+table.modeles td.best{font-weight:700}
+table.modeles td.best::after{content:" ●";color:var(--red);font-size:10px;vertical-align:middle}
+.graph h3{font-size:15px;margin-bottom:2px}
+.graph svg{width:100%;height:210px;display:block}
+.graph .note{margin-top:2px}
+svg text{fill:var(--mute);font-size:12px;font-family:Inter,sans-serif}
+svg .axe line,svg .axe path{stroke:var(--line)}
+</style>
+  <section class="detail" aria-live="polite">
+    <div class="tete">
+      <div><div class="note" id="zone-sur">Zone</div><h2 id="zone-nom">France</h2></div>
+      <button class="retour" id="retour" hidden>Revenir à la France</button>
+    </div>
+    <div class="chiffres" id="chiffres"></div>
+    <div class="scroll"><table class="modeles" id="tab-modeles"></table></div>
+    <div class="note" id="couverture"></div>
+    <div class="graph"><h3 id="ts-titre">Réel et prévu</h3><svg id="ts"></svg><div class="note" id="ts-note"></div></div>
+    <div class="graph"><h3>Erreur selon l'heure de la journée (MAPE)</h3><svg id="parheure"></svg></div>
+  </section>
+</main>
+
+<style>
+.bloc{padding-block:10px 18px}
+.bloc>h2{font-size:clamp(22px,2.4vw,30px);margin-bottom:4px}
+.bloc>p{margin:0 0 12px;color:var(--mute);max-width:80ch}
+.multiples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:760px){.multiples{grid-template-columns:minmax(0,1fr)}}
+.petite{background:var(--panel);border-radius:14px;padding:12px}
+.petite h3{font-size:18px;display:flex;align-items:center;gap:8px}
+.petite .val{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:28px}
+.petite svg{width:100%;aspect-ratio:1/0.92;display:block}
+.petite path{stroke:var(--panel);stroke-width:1}
+.petite text{font-size:11px;font-family:"Inter Tight",sans-serif;font-weight:600;paint-order:stroke;stroke-width:3px}
+</style>
+<section class="band bloc" aria-labelledby="mult-titre">
+  <h2 id="mult-titre">Les trois modèles, région par région</h2>
+  <p>Erreur moyenne (MAPE) de chaque modèle sur la période choisie, avec la même échelle de couleur pour les trois cartes : plus c'est rouge, plus le modèle se trompe.</p>
+  <div class="multiples" id="multiples"></div>
+  <div class="legende" id="legende-mult" style="margin-top:10px"></div>
+</section>
+
+<style>
+.duel{background:var(--panel);border-radius:14px;padding:16px;display:grid;gap:14px}
+.duel .ligne{display:grid;grid-template-columns:110px minmax(0,1fr) 92px;gap:10px;align-items:center}
+@media(max-width:520px){.duel .ligne{grid-template-columns:76px minmax(0,1fr) 70px}}
+.duel .nom{font-weight:600}
+.duel .barres{display:grid;gap:4px}
+.duel .b{height:22px;border-radius:4px;display:flex;align-items:center;padding-left:8px;font-size:13px;color:#fff;white-space:nowrap}
+.duel .gain{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:20px;text-align:right}
+.duel .cle{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+</style>
+<section class="band bloc" aria-labelledby="duel-titre">
+  <h2 id="duel-titre">Prédire la France d'un bloc, ou région par région ?</h2>
+  <p>Erreur moyenne sur la conso totale des 12 régions, aux mêmes heures. National : un modèle nourri de la météo France (moyenne des 12 stations pondérée par la population). Régional : un modèle par région avec sa propre météo, puis la somme.</p>
+  <div class="duel" id="duel"></div>
+</section>
+
+<style>
+footer{padding-block:18px 34px;color:var(--mute);font-size:14px}
+footer p{margin:4px 0;max-width:110ch}
+</style>
+<footer class="band" id="pied">
+  <p>Validation 2022–2024 : modèles entraînés sur 2013–2021 avec la météo mesurée, puis notés avec la météo prévue la veille (ECMWF, archive TIGGE, une station par région). Le test 2025 n'est pas utilisé ici. Conso : RTE éCO2mix régional, nettoyée. Normale : moyenne 2013–2021 de la région aux mêmes mois, heures et types de jour. Corse et outre-mer hors périmètre.</p>
+  <p>Contours des régions : data.gouv.fr, contours administratifs (IGN Admin Express). Projet S9 POWER, ENSEIRB-MATMECA.</p>
+  <p id="pied-info"></p>
+</footer>
+
+<script>/*__D3__*/</script>
+<script>
+{
+const D = /*__DONNEES__*/null;
+const fr = new Intl.NumberFormat("fr-FR");
+const f0 = v => Number.isFinite(v) ? fr.format(Math.round(v)) : "–";
+const f1 = v => Number.isFinite(v) ? v.toLocaleString("fr-FR", {minimumFractionDigits: 1, maximumFractionDigits: 1}) : "–";
+const f2 = v => Number.isFinite(v) ? v.toLocaleString("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) : "–";
+const sg = v => (v > 0 ? "+" : v < 0 ? "−" : "") + f1(Math.abs(v));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const sonde = document.createElement("span"); sonde.hidden = true; document.body.appendChild(sonde);
+const css = n => { sonde.style.color = `var(${n})`; return getComputedStyle(sonde).color; };
+const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const VIDE = 65535;
+
+const etat = document.getElementById("etat");
+const NR = D.regions.length, NM = D.modeles.length, NH = D.nH, ND = D.nD;
+const jour0 = new Date(D.jour0 + "T00:00:00");
+const dateJ = j => new Date(jour0.getFullYear(), jour0.getMonth(), jour0.getDate() + j);
+const fDate = j => dateJ(j).toLocaleDateString("fr-FR", {day: "numeric", month: "short", year: "numeric"});
+const moisJ = Array.from({length: ND}, (_, j) => dateJ(j).getMonth());
+const anJ = Array.from({length: ND}, (_, j) => dateJ(j).getFullYear());
+const ouvreJ = D.jours.sem.map((s, j) => s < 5 && !D.jours.ferie[j] ? 1 : 0);
+
+let REEL, PRED, NAT, JOUR, HEURE;
+
+async function decoder() {
+  const bin = Uint8Array.from(atob(D.bin), c => c.charCodeAt(0));
+  const flux = new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const buf = await new Response(flux).arrayBuffer();
+  let o = 0;
+  const prend = (T, n) => { const a = new T(buf, o, n); o += n * T.BYTES_PER_ELEMENT; return a; };
+  REEL = prend(Uint16Array, NR * NH);
+  PRED = prend(Uint16Array, NM * NR * NH);
+  NAT = prend(Uint16Array, NM * NH);
+  JOUR = prend(Uint16Array, NH);
+  HEURE = prend(Uint8Array, NH);
+}
+
+const S = {m: 0, mode: "tension", d0: 0, d1: ND - 1, h0: 0, h1: 23, jours: "tous", zone: -1, preset: "tout"};
+let R = null;
+
+function heureOk(h) { return S.h0 <= S.h1 ? (h >= S.h0 && h <= S.h1) : (h >= S.h0 || h <= S.h1); }
+
+function calculer() {
+  const z = () => ({n: 0, sae: 0, sse: 0, se: 0, sape: 0, sy: 0, syy: 0});
+  const reg = Array.from({length: NR}, () => ({reel: 0, norm: 0, nreel: 0, m: Array.from({length: NM}, z), hr: Array.from({length: NM}, () => new Float64Array(48))}));
+  const frc = {reel: 0, norm: 0, nreel: 0, m: Array.from({length: NM}, z), nat: Array.from({length: NM}, z), hr: Array.from({length: NM}, () => new Float64Array(48))};
+  const long = S.d1 - S.d0 + 1;
+  const parJour = long > 14;
+  const nPts = parJour ? long : long * 24;
+  const ts = Array.from({length: NR + 1}, () => ({reel: new Float64Array(nPts), n: new Float64Array(nPts), p: Array.from({length: NM}, () => new Float64Array(nPts)), np: Array.from({length: NM}, () => new Float64Array(nPts)), nat: Array.from({length: NM}, () => new Float64Array(nPts)), nn: Array.from({length: NM}, () => new Float64Array(nPts))}));
+  const ajoute = (s, y, p) => { const e = p - y; s.n++; s.sae += Math.abs(e); s.sse += e * e; s.se += e; s.sape += Math.abs(e) / y; s.sy += y; s.syy += y * y; };
+  for (let i = 0; i < NH; i++) {
+    const j = JOUR[i];
+    if (j < S.d0 || j > S.d1) continue;
+    const h = HEURE[i];
+    if (!heureOk(h)) continue;
+    const ouv = ouvreJ[j];
+    if (S.jours === "ouvres" && !ouv) continue;
+    if (S.jours === "repos" && ouv) continue;
+    const mo = moisJ[j];
+    const k = parJour ? j - S.d0 : (j - S.d0) * 24 + h;
+    let sumR = 0, okR = true, sumN = 0;
+    const sumP = new Float64Array(NM), okP = new Array(NM).fill(true);
+    for (let r = 0; r < NR; r++) {
+      const y = REEL[r * NH + i];
+      if (y === VIDE) { okR = false; for (let m = 0; m < NM; m++) okP[m] = false; continue; }
+      const nm = D.normale[((r * 12 + mo) * 2 + ouv) * 24 + h];
+      const g = reg[r];
+      g.reel += y; g.norm += nm; g.nreel++;
+      sumR += y; sumN += nm;
+      const t = ts[r]; t.reel[k] += y; t.n[k]++;
+      for (let m = 0; m < NM; m++) {
+        const p = PRED[(m * NR + r) * NH + i];
+        if (p === VIDE) { okP[m] = false; continue; }
+        sumP[m] += p;
+        ajoute(g.m[m], y, p);
+        g.hr[m][h] += Math.abs(p - y) / y; g.hr[m][24 + h]++;
+        t.p[m][k] += p; t.np[m][k]++;
+      }
+    }
+    if (!okR) continue;
+    frc.reel += sumR; frc.norm += sumN; frc.nreel++;
+    const t = ts[NR]; t.reel[k] += sumR; t.n[k]++;
+    for (let m = 0; m < NM; m++) {
+      const pn = NAT[m * NH + i];
+      if (!okP[m] || pn === VIDE) continue;
+      ajoute(frc.m[m], sumR, sumP[m]);
+      ajoute(frc.nat[m], sumR, pn * 2);
+      frc.hr[m][h] += Math.abs(sumP[m] - sumR) / sumR; frc.hr[m][24 + h]++;
+      t.p[m][k] += sumP[m]; t.np[m][k]++;
+      t.nat[m][k] += pn * 2; t.nn[m][k]++;
+    }
+  }
+  R = {reg, frc, ts, parJour, nPts};
+}
+
+const met = s => {
+  if (!s || !s.n) return {n: 0};
+  const moy = s.sy / s.n;
+  const vt = s.syy - s.sy * s.sy / s.n;
+  return {n: s.n, mae: s.sae / s.n, rmse: Math.sqrt(s.sse / s.n), mape: s.sape / s.n * 100, biais: s.se / s.n, biaisPct: s.se / s.sy * 100, r2: 1 - s.sse / vt, moy};
+};
+const zoneStats = z => z < 0 ? R.frc : R.reg[z];
+const tension = g => g.nreel ? (g.reel / g.norm - 1) * 100 : NaN;
+const valeurMode = (z, mode, m) => {
+  const g = zoneStats(z);
+  if (mode === "tension") return tension(g);
+  const s = met(g.m[m]);
+  return mode === "erreur" ? s.mape : s.biaisPct;
+};
+
+// ---------- couleurs
+const echelle = mode => {
+  const froid = css("--cold"), neutre = css("--neutre"), rouge = "#e8251a";
+  if (mode === "erreur") {
+    const [a, b] = erreurBornes();
+    return {f: d3.scaleSequential(d3.interpolateRgb(neutre, rouge)).domain([a, b]), dom: [a, b], txt: ["le plus précis", "se trompe le plus"], unit: " %", dec: true};
+  }
+  const lim = mode === "tension" ? limiteSym(z => tension(zoneStats(z)), 6) : limiteSym(z => valeurMode(z, "biais", S.m), 4);
+  return {f: d3.scaleDiverging(d3.interpolateRgbBasis([froid, neutre, rouge])).domain([-lim, 0, lim]), dom: [-lim, lim],
+    txt: mode === "tension" ? ["sous la normale", "au-dessus de la normale"] : ["sous-estime", "surestime"], unit: " %", div: true};
+};
+function limiteSym(fn, mini) {
+  let mx = mini;
+  for (let r = 0; r < NR; r++) { const v = Math.abs(fn(r)); if (Number.isFinite(v)) mx = Math.max(mx, v); }
+  return Math.ceil(mx);
+}
+function erreurBornes() {
+  let mn = Infinity, mx = -Infinity;
+  for (let r = 0; r < NR; r++) for (let m = 0; m < NM; m++) { const v = met(R.reg[r].m[m]).mape; if (Number.isFinite(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); } }
+  if (!Number.isFinite(mn)) return [0, 1];
+  return [Math.floor(mn * 2) / 2, Math.ceil(mx * 2) / 2 + (mx === mn ? 0.5 : 0)];
+}
+const encre = c => { const l = d3.hsl(c).l; return l > 0.6 ? "#0d0f11" : "#ffffff"; };
+
+// ---------- réglages
+function construireReglages() {
+  const seg = document.getElementById("seg-modele");
+  seg.innerHTML = D.modeles.map((m, i) => `<input type="radio" name="modele" id="modele-${m.id}" value="${i}" ${i === 0 ? "checked" : ""}><label for="modele-${m.id}"><span class="pastille" style="background:var(--m${i})"></span>${esc(m.nom)}</label>`).join("");
+  const opts = Array.from({length: 24}, (_, h) => `<option value="${h}">${String(h).padStart(2, "0")} h</option>`).join("");
+  const h0 = document.getElementById("h0"), h1 = document.getElementById("h1");
+  h0.innerHTML = opts; h1.innerHTML = opts; h1.value = "23";
+  document.querySelectorAll("input[name=modele]").forEach(e => e.addEventListener("change", () => { S.m = +e.value; rendre(false); }));
+  document.querySelectorAll("input[name=mode]").forEach(e => e.addEventListener("change", () => { S.mode = e.value; rendre(false); }));
+  document.querySelectorAll("input[name=jours]").forEach(e => e.addEventListener("change", () => { S.jours = e.value; rendre(true); }));
+  h0.addEventListener("change", () => { S.h0 = +h0.value; rendre(true); });
+  h1.addEventListener("change", () => { S.h1 = +h1.value; rendre(true); });
+  document.getElementById("retour").addEventListener("click", () => { S.zone = -1; rendre(false); });
+}
+
+const j = (a, m, d) => Math.round((new Date(a, m, d) - jour0) / 864e5);
+const PRESETS = [
+  {id: "tout", nom: "2022–2024", d: [0, ND - 1]},
+  {id: "a2022", nom: "2022", d: [j(2022, 0, 1), j(2022, 11, 31)]},
+  {id: "a2023", nom: "2023", d: [j(2023, 0, 1), j(2023, 11, 31)]},
+  {id: "a2024", nom: "2024", d: [j(2024, 0, 1), j(2024, 11, 31)]},
+  {id: "hiver", nom: "Hiver 2022–23", d: [j(2022, 11, 1), j(2023, 1, 28)]},
+  {id: "ete", nom: "Été 2022", d: [j(2022, 5, 1), j(2022, 7, 31)]},
+  {id: "froid", nom: "Vague de froid déc. 2022", d: [j(2022, 11, 8), j(2022, 11, 18)]},
+  {id: "chaud", nom: "Canicule août 2023", d: [j(2023, 7, 17), j(2023, 7, 25)]},
+];
+
+// ---------- frise
+let brosse, xFrise;
+function construireFrise() {
+  const svg = d3.select("#frise");
+  const pres = document.getElementById("presets");
+  pres.innerHTML = PRESETS.map(p => `<button type="button" id="p-${p.id}" aria-pressed="${p.id === S.preset}">${esc(p.nom)}</button>`).join("");
+  PRESETS.forEach(p => document.getElementById("p-" + p.id).addEventListener("click", () => { S.preset = p.id; poserPeriode(p.d[0], p.d[1], true); }));
+  // conso France jour par jour (toutes heures) et couverture des prévisions
+  const jourFr = new Float64Array(ND), jourN = new Float64Array(ND), couv = new Uint8Array(ND);
+  for (let i = 0; i < NH; i++) {
+    let s = 0, ok = true;
+    for (let r = 0; r < NR; r++) { const y = REEL[r * NH + i]; if (y === VIDE) { ok = false; break; } s += y; }
+    if (ok) { jourFr[JOUR[i]] += s; jourN[JOUR[i]]++; }
+    if (PRED[i] !== VIDE) couv[JOUR[i]] = 1;
+  }
+  const serie = Array.from(jourFr, (s, k) => jourN[k] ? s / jourN[k] / 1000 : NaN);
+  function dessiner() {
+    const w = svg.node().clientWidth, h = 96, bas = 20;
+    svg.selectAll("*").remove();
+    xFrise = d3.scaleLinear().domain([0, ND]).range([0, w]);
+    const y = d3.scaleLinear().domain([d3.min(serie) * 0.95, d3.max(serie)]).range([h - bas - 8, 2]);
+    svg.append("path").datum(serie).attr("fill", "none").attr("stroke", css("--ink")).attr("stroke-width", 1.2)
+      .attr("d", d3.line().defined(Number.isFinite).x((_, k) => xFrise(k + 0.5)).y(v => y(v)));
+    svg.append("g").selectAll("rect").data(Array.from(couv).map((c, k) => c ? k : -1).filter(k => k >= 0)).join("rect")
+      .attr("x", k => xFrise(k)).attr("width", Math.max(1, xFrise(1) - xFrise(0))).attr("y", h - bas - 5).attr("height", 3).attr("fill", css("--ink")).attr("opacity", 0.55);
+    const ax = svg.append("g").attr("class", "axe").attr("transform", `translate(0,${h - bas})`);
+    [2022, 2023, 2024].forEach(a => {
+      for (let m = 0; m < 12; m += (w < 600 ? 6 : 3)) {
+        const k = j(a, m, 1); const x = xFrise(k);
+        ax.append("line").attr("x1", x).attr("x2", x).attr("y1", 0).attr("y2", m === 0 ? 6 : 3).attr("stroke", css("--line"));
+        ax.append("text").attr("x", x + 3).attr("y", 15).text(m === 0 ? String(a) : MOIS[m]).attr("font-weight", m === 0 ? 600 : 400);
+      }
+    });
+    svg.append("text").attr("x", w - 2).attr("y", 12).attr("text-anchor", "end").text("conso France, GW par jour");
+    brosse = d3.brushX().extent([[0, 0], [w, h - bas]]).on("end", ev => {
+      if (!ev.sourceEvent) return;
+      if (!ev.selection) { S.preset = "tout"; poserPeriode(0, ND - 1, true); return; }
+      const [a, b] = ev.selection.map(xFrise.invert);
+      S.preset = null;
+      poserPeriode(Math.max(0, Math.floor(a)), Math.min(ND - 1, Math.max(Math.floor(a), Math.ceil(b) - 1)), true);
+    });
+    svg.append("g").attr("class", "brosse").call(brosse).call(brosse.move, [xFrise(S.d0), xFrise(S.d1 + 1)]);
+  }
+  const ro = new ResizeObserver(dessiner); ro.observe(svg.node());
+}
+function poserPeriode(a, b, bougerBrosse) {
+  S.d0 = a; S.d1 = b;
+  PRESETS.forEach(p => document.getElementById("p-" + p.id).setAttribute("aria-pressed", String(p.id === S.preset)));
+  if (bougerBrosse && brosse) d3.select("#frise .brosse").call(brosse.move, [xFrise(a), xFrise(b + 1)]);
+  rendre(true);
+}
+
+// ---------- carte
+let proj, chemin;
+function construireCarte() {
+  const svg = d3.select("#carte");
+  const feats = D.geo.features;
+  function dessiner() {
+    const w = svg.node().clientWidth, h = w * 0.95;
+    proj = d3.geoConicConformal().center([2.4, 46.6]).parallels([44, 49]).fitExtent([[6, 6], [w - 6, h - 6]], {type: "FeatureCollection", features: feats});
+    chemin = d3.geoPath(proj);
+    svg.selectAll("*").remove();
+    svg.append("g").selectAll("path").data(feats).join("path")
+      .attr("d", chemin)
+      .attr("class", f => D.regions.findIndex(r => r.code === f.properties.code) >= 0 ? "reg" : "hors")
+      .attr("tabindex", f => f.properties.code === "COR" ? null : 0)
+      .attr("role", f => f.properties.code === "COR" ? null : "button")
+      .on("mousemove", (ev, f) => bulle(ev, f))
+      .on("mouseleave", () => { document.getElementById("bulle").style.opacity = 0; })
+      .on("click", (ev, f) => choisir(f))
+      .on("keydown", (ev, f) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); choisir(f); } });
+    svg.append("g").attr("class", "etiq");
+    colorerCarte();
+  }
+  const ro = new ResizeObserver(dessiner); ro.observe(svg.node());
+}
+const DECALE = {IDF: [0, -4], CVL: [0, 6], PAC: [6, 2], NOR: [6, 6], HDF: [4, 8], GES: [10, 0], BRE: [8, 0]};
+function colorerCarte() {
+  if (!R || !chemin) return;
+  const ec = echelle(S.mode);
+  const svg = d3.select("#carte");
+  svg.selectAll("path").each(function (f) {
+    const z = D.regions.findIndex(r => r.code === f.properties.code);
+    const el = d3.select(this);
+    el.classed("sel", z >= 0 && z === S.zone);
+    if (z < 0) { el.attr("aria-label", "Corse, hors périmètre"); return; }
+    const v = valeurMode(z, S.mode, S.m);
+    el.attr("fill", Number.isFinite(v) ? ec.f(v) : css("--neutre"))
+      .attr("aria-label", `${D.regions[z].nom} : ${S.mode === "erreur" ? f1(v) + " % d'erreur" : sg(v) + " %"}`);
+  });
+  const g = svg.select("g.etiq"); g.selectAll("*").remove();
+  D.geo.features.forEach(f => {
+    const z = D.regions.findIndex(r => r.code === f.properties.code);
+    if (z < 0) return;
+    let [x, y] = chemin.centroid(f);
+    const d = DECALE[f.properties.code] || [0, 0]; x += d[0]; y += d[1];
+    const v = valeurMode(z, S.mode, S.m);
+    const fond = Number.isFinite(v) ? ec.f(v) : css("--neutre");
+    const ink = encre(fond), halo = ink === "#ffffff" ? "none" : "rgba(255,255,255,.6)";
+    g.append("text").attr("x", x).attr("y", y - 4).attr("text-anchor", "middle").attr("fill", ink).attr("stroke", halo).text(D.regions[z].etiq);
+    g.append("text").attr("class", "v").attr("x", x).attr("y", y + 13).attr("text-anchor", "middle").attr("fill", ink).attr("stroke", halo)
+      .text(S.mode === "erreur" ? f1(v) + " %" : sg(v) + " %");
+  });
+  const titres = {tension: "Tension sur la consommation", erreur: "Erreur du modèle " + D.modeles[S.m].nom, biais: "Biais du modèle " + D.modeles[S.m].nom};
+  const expl = {
+    tension: "Conso de la période comparée à la normale 2013–2021 de la région, aux mêmes mois, heures et types de jour. Rouge : la région consomme plus que d'habitude.",
+    erreur: "Erreur moyenne en % de la conso réelle (MAPE), heure par heure. Plus c'est rouge, plus le modèle se trompe.",
+    biais: "Écart moyen entre prévu et réel, en % de la conso. Rouge : le modèle prévoit trop ; bleu : pas assez."
+  };
+  document.getElementById("carte-titre").textContent = titres[S.mode];
+  document.getElementById("carte-explique").textContent = expl[S.mode];
+  legende(document.getElementById("legende"), ec);
+}
+function legende(el, ec) {
+  const stops = d3.range(0, 1.0001, 0.1).map(t => ec.f(ec.dom[0] + t * (ec.dom[1] - ec.dom[0])));
+  const a = ec.div ? "−" + f0(-ec.dom[0]) + " %" : f1(ec.dom[0]) + " %";
+  const b = (ec.div ? "+" + f0(ec.dom[1]) : f1(ec.dom[1])) + " %";
+  el.innerHTML = `<span>${esc(ec.txt[0])} · ${a}</span><span class="barre" style="background:linear-gradient(90deg,${stops.join(",")})"></span><span>${b} · ${esc(ec.txt[1])}</span>`;
+}
+function bulle(ev, f) {
+  const z = D.regions.findIndex(r => r.code === f.properties.code);
+  const b = document.getElementById("bulle");
+  if (z < 0) { b.innerHTML = "<b>Corse</b><br>Hors périmètre des données RTE régionales"; }
+  else {
+    const g = R.reg[z];
+    const lignes = D.modeles.map((m, i) => { const s = met(g.m[i]); return `<tr><td>${esc(m.nom)}</td><td>${f1(s.mape)} %</td><td>${f0(s.mae)}</td><td>${sg(s.biaisPct)} %</td></tr>`; }).join("");
+    b.innerHTML = `<b>${esc(D.regions[z].nom)}</b><br>Conso moyenne ${f0(g.reel / g.nreel)} MW, ${sg(tension(g))} % par rapport à la normale<table><tr><th>Modèle</th><th>MAPE</th><th>MAE MW</th><th>Biais</th></tr>${lignes}</table>`;
+  }
+  const box = document.querySelector(".carte").getBoundingClientRect();
+  let x = ev.clientX - box.left + 14, y = ev.clientY - box.top + 14;
+  if (x + 290 > box.width) x = ev.clientX - box.left - 300;
+  b.style.left = Math.max(4, x) + "px"; b.style.top = y + "px"; b.style.opacity = 1;
+}
+function choisir(f) {
+  const z = D.regions.findIndex(r => r.code === f.properties.code);
+  if (z < 0) return;
+  S.zone = S.zone === z ? -1 : z;
+  rendre(false);
+}
+
+// ---------- détail
+function detail() {
+  const z = S.zone, g = zoneStats(z);
+  document.getElementById("zone-nom").textContent = z < 0 ? "France (12 régions)" : D.regions[z].nom;
+  document.getElementById("zone-sur").textContent = z < 0 ? "Zone · cliquer une région pour son détail" : "Région · " + f1(D.regions[z].pop / 1000) + " M habitants";
+  document.getElementById("retour").hidden = z < 0;
+  const s = met(g.m[S.m]);
+  const t = tension(g);
+  const items = [
+    {val: f1(s.mape) + " %", lab: "erreur moyenne " + D.modeles[S.m].nom + " (MAPE)", c: ""},
+    {val: f0(s.mae) + " MW", lab: "écart moyen par heure (MAE)", c: ""},
+    {val: sg(t) + " %", lab: "conso par rapport à la normale", c: t > 1 ? "alerte" : t < -1 ? "froid" : ""},
+  ];
+  document.getElementById("chiffres").innerHTML = items.map(i => `<div class="chiffre ${i.c}"><div class="val num">${i.val}</div><div class="lab">${esc(i.lab)}</div></div>`).join("");
+  const ms = D.modeles.map((_, i) => met(g.m[i]));
+  const best = (k, bas) => { const v = ms.map(x => bas === "abs" ? Math.abs(x[k]) : x[k]); const t = bas === "max" ? Math.max(...v) : Math.min(...v); return v.map(x => x === t); };
+  const bm = {mae: best("mae"), rmse: best("rmse"), mape: best("mape"), biais: best("biaisPct", "abs"), r2: best("r2", "max")};
+  document.getElementById("tab-modeles").innerHTML = `<thead><tr><th>Modèle</th><th>MAE MW</th><th>RMSE MW</th><th>MAPE</th><th>Biais</th><th>R²</th></tr></thead><tbody>` +
+    D.modeles.map((m, i) => `<tr class="${i === S.m ? "actif" : ""}"><td><span class="pastille" style="background:var(--m${i})"></span> ${esc(m.nom)}</td><td class="num ${bm.mae[i] ? "best" : ""}">${f0(ms[i].mae)}</td><td class="num ${bm.rmse[i] ? "best" : ""}">${f0(ms[i].rmse)}</td><td class="num ${bm.mape[i] ? "best" : ""}">${f2(ms[i].mape)} %</td><td class="num ${bm.biais[i] ? "best" : ""}">${sg(ms[i].biaisPct)} %</td><td class="num ${bm.r2[i] ? "best" : ""}">${f2(ms[i].r2)}</td></tr>`).join("") + "</tbody>";
+  const tot = g.nreel;
+  document.getElementById("couverture").textContent = `${f0(s.n)} heures notées sur ${f0(tot)} dans la sélection (${f0(tot ? s.n / tot * 100 : 0)} %) : les autres n'ont pas encore de météo prévue. ● meilleur modèle pour chaque mesure.`;
+  dessinerSerie(); dessinerParHeure();
+}
+
+function dessinerSerie() {
+  const svg = d3.select("#ts"); svg.selectAll("*").remove();
+  const w = svg.node().clientWidth, h = 210, mg = {l: 44, r: 8, t: 8, b: 22};
+  const t = R.ts[S.zone < 0 ? NR : S.zone];
+  const n = R.nPts, m = S.m, fr0 = S.zone < 0;
+  const moy = (a, c) => Array.from(a, (v, k) => c[k] ? v / c[k] / 1000 : NaN);
+  const reel = moy(t.reel, t.n), pr = moy(t.p[m], t.np[m]), nat = fr0 ? moy(t.nat[m], t.nn[m]) : null;
+  const tous = reel.concat(pr, nat || []).filter(Number.isFinite);
+  if (!tous.length) { svg.append("text").attr("x", 10).attr("y", 30).text("Aucune heure dans la sélection"); return; }
+  const x = d3.scaleLinear().domain([0, n]).range([mg.l, w - mg.r]);
+  const y = d3.scaleLinear().domain(d3.extent(tous)).nice().range([h - mg.b, mg.t]);
+  const ay = svg.append("g").attr("class", "axe").attr("transform", `translate(${mg.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(w - mg.l - mg.r)).tickFormat(v => f0(v)));
+  ay.select(".domain").remove(); ay.selectAll("line").attr("stroke-opacity", 0.5);
+  const ticks = R.parJour ? d3.ticks(0, n - 1, Math.min(6, n)).map(Math.round) : d3.range(0, n, 24 * Math.max(1, Math.ceil(n / 24 / 7)));
+  const ax = svg.append("g").attr("transform", `translate(0,${h - mg.b})`);
+  ticks.forEach(k => { const jj = S.d0 + (R.parJour ? k : Math.floor(k / 24)); ax.append("text").attr("x", x(k)).attr("y", 15).attr("text-anchor", "middle").text(dateJ(jj).toLocaleDateString("fr-FR", R.parJour && n > 120 ? {month: "short", year: "2-digit"} : {day: "numeric", month: "short"})); });
+  const ligne = d3.line().defined(Number.isFinite).x((_, k) => x(k + 0.5)).y(v => y(v));
+  svg.append("path").datum(reel).attr("fill", "none").attr("stroke", css("--ink")).attr("stroke-width", 1.8).attr("d", ligne);
+  if (nat) svg.append("path").datum(nat).attr("fill", "none").attr("stroke", css("--nat")).attr("stroke-width", 1.4).attr("stroke-dasharray", "4 3").attr("d", ligne);
+  svg.append("path").datum(pr).attr("fill", "none").attr("stroke", css("--m" + m)).attr("stroke-width", 1.6).attr("d", ligne);
+  document.getElementById("ts-titre").textContent = `Réel et prévu, en GW ${R.parJour ? "(moyenne par jour)" : "(heure par heure)"}`;
+  document.getElementById("ts-note").innerHTML = `<span class="pastille" style="background:var(--ink)"></span> réel · <span class="pastille" style="background:var(--m${m})"></span> ${esc(D.modeles[m].nom)}${fr0 ? " (somme des 12 régions)" : ""}${nat ? ` · <span class="pastille" style="background:var(--nat)"></span> ${esc(D.modeles[m].nom)} national (pointillés)` : ""}`;
+}
+
+function dessinerParHeure() {
+  const svg = d3.select("#parheure"); svg.selectAll("*").remove();
+  const w = svg.node().clientWidth, h = 210, mg = {l: 40, r: 64, t: 10, b: 24};
+  const g = zoneStats(S.zone);
+  const series = D.modeles.map((_, m) => d3.range(24).map(hh => g.hr[m][24 + hh] ? g.hr[m][hh] / g.hr[m][24 + hh] * 100 : NaN));
+  const vals = series.flat().filter(Number.isFinite);
+  if (!vals.length) return;
+  const x = d3.scaleLinear().domain([0, 23]).range([mg.l, w - mg.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(vals)]).nice().range([h - mg.b, mg.t]);
+  const ay = svg.append("g").attr("class", "axe").attr("transform", `translate(${mg.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(w - mg.l - mg.r)).tickFormat(v => f0(v) + " %"));
+  ay.select(".domain").remove(); ay.selectAll("line").attr("stroke-opacity", 0.5);
+  const ax = svg.append("g").attr("transform", `translate(0,${h - mg.b})`);
+  [0, 3, 6, 9, 12, 15, 18, 21].forEach(hh => ax.append("text").attr("x", x(hh)).attr("y", 16).attr("text-anchor", "middle").text(hh + " h"));
+  const ligne = d3.line().defined(Number.isFinite).x((_, k) => x(k)).y(v => y(v));
+  const etiq = [];
+  series.forEach((s, m) => {
+    svg.append("path").datum(s).attr("fill", "none").attr("stroke", css("--m" + m)).attr("stroke-width", m === S.m ? 2.6 : 1.3).attr("opacity", m === S.m ? 1 : 0.7).attr("d", ligne);
+    const last = s.map((v, k) => [k, v]).filter(p => Number.isFinite(p[1])).pop();
+    if (last) etiq.push({m, x: x(last[0]) + 6, y: y(last[1]) + 4});
+  });
+  etiq.sort((a, b) => a.y - b.y);
+  for (let k = 1; k < etiq.length; k++) etiq[k].y = Math.max(etiq[k].y, etiq[k - 1].y + 14);
+  etiq.forEach(e => svg.append("text").attr("x", e.x).attr("y", e.y).attr("fill", css("--m" + e.m)).attr("font-weight", 600).text(D.modeles[e.m].nom));
+}
+
+// ---------- petites cartes
+function multiples() {
+  const [mn, mx] = erreurBornes();
+  const ec = {f: d3.scaleSequential(d3.interpolateRgb(css("--neutre"), "#e8251a")).domain([mn, mx]), dom: [mn, mx], txt: ["le plus précis", "se trompe le plus"]};
+  const box = document.getElementById("multiples");
+  const fra = D.modeles.map((_, m) => met(R.frc.m[m]).mape);
+  const gagne = D.modeles.map(() => 0);
+  for (let r = 0; r < NR; r++) {
+    const v = D.modeles.map((_, m) => met(R.reg[r].m[m]).mape);
+    const b = v.indexOf(Math.min(...v)); if (b >= 0 && Number.isFinite(v[b])) gagne[b]++;
+  }
+  box.innerHTML = D.modeles.map((m, i) => `<div class="petite"><h3><span class="pastille" style="background:var(--m${i})"></span>${esc(m.nom)}</h3><div class="val num">${f2(fra[i])} %</div><div class="note">d'erreur sur la France · meilleur dans ${gagne[i]} région${gagne[i] > 1 ? "s" : ""} sur 12</div><svg id="mini-${i}" role="img" aria-label="Erreur de ${esc(m.nom)} par région"></svg></div>`).join("");
+  D.modeles.forEach((_, i) => {
+    const svg = d3.select("#mini-" + i);
+    const w = svg.node().clientWidth || 300, h = w * 0.92;
+    const p = d3.geoConicConformal().center([2.4, 46.6]).parallels([44, 49]).fitExtent([[4, 4], [w - 4, h - 4]], D.geo);
+    const c = d3.geoPath(p);
+    svg.selectAll("path").data(D.geo.features).join("path").attr("d", c).attr("fill", f => {
+      const z = D.regions.findIndex(r => r.code === f.properties.code);
+      if (z < 0) return css("--neutre");
+      const v = met(R.reg[z].m[i]).mape; return Number.isFinite(v) ? ec.f(v) : css("--neutre");
+    });
+    D.geo.features.forEach(f => {
+      const z = D.regions.findIndex(r => r.code === f.properties.code);
+      if (z < 0) return;
+      const v = met(R.reg[z].m[i]).mape; const [x, y] = c.centroid(f);
+      const ink = encre(ec.f(v));
+      svg.append("text").attr("x", x).attr("y", y + 4).attr("text-anchor", "middle").attr("fill", ink).attr("stroke", ink === "#ffffff" ? "none" : "rgba(255,255,255,.6)").text(f1(v));
+    });
+  });
+  legende(document.getElementById("legende-mult"), ec);
+}
+
+// ---------- national contre régional
+function duel() {
+  const rows = D.modeles.map((m, i) => ({m, i, nat: met(R.frc.nat[i]), reg: met(R.frc.m[i])}));
+  const max = Math.max(...rows.flatMap(r => [r.nat.mae, r.reg.mae]).filter(Number.isFinite), 1);
+  document.getElementById("duel").innerHTML = `<div class="cle"><span><span class="pastille" style="background:var(--nat)"></span> national</span><span><span class="pastille" style="background:var(--ink)"></span> régional (12 prédictions additionnées)</span><span>erreur moyenne par heure, MW · à droite : de combien l'erreur baisse en régional</span></div>` +
+    rows.map(r => {
+      const g = (1 - r.reg.mae / r.nat.mae) * 100;
+      return `<div class="ligne"><div class="nom"><span class="pastille" style="background:var(--m${r.i})"></span> ${esc(r.m.nom)}</div><div class="barres"><div class="b num" style="width:${r.nat.mae / max * 100}%;background:var(--nat)">${f0(r.nat.mae)} MW</div><div class="b num" style="width:${r.reg.mae / max * 100}%;background:var(--ink);color:var(--bg)">${f0(r.reg.mae)} MW</div></div><div class="gain num" style="color:${g > 0 ? "var(--ink)" : "var(--red)"}">${g > 0 ? "−" : "+"}${f0(Math.abs(g))} %</div></div>`;
+    }).join("");
+}
+
+// ---------- tout redessiner
+function rendre(recalcul) {
+  if (recalcul || !R) calculer();
+  const h = S.h0 === 0 && S.h1 === 23 ? "toutes les heures" : `de ${S.h0} h à ${S.h1} h`;
+  const jr = {tous: "tous les jours", ouvres: "jours ouvrés", repos: "week-ends et fériés"}[S.jours];
+  document.getElementById("periode-titre").textContent = `Du ${fDate(S.d0)} au ${fDate(S.d1)} · ${h} · ${jr}`;
+  colorerCarte(); detail(); multiples(); duel();
+}
+
+async function demarrer() {
+  if (!D) { etat.textContent = "Données absentes : lancer code/dashboard/construire_dashboard.py"; return; }
+  try { await decoder(); }
+  catch (e) { etat.textContent = "Ce navigateur ne sait pas décompresser les données (navigateur trop ancien)."; return; }
+  etat.textContent = `Données générées le ${new Date(D.genere + "T12:00:00").toLocaleDateString("fr-FR")}` + (D.rapide ? " · résultats d'essai rapide, à remplacer par le calcul complet" : "");
+  document.getElementById("pied-info").textContent = D.rapide ? "Les modèles de cette version viennent d'un essai rapide (une heure sur trois en apprentissage) : les chiffres changeront avec le calcul complet." : "";
+  construireReglages();
+  const barre = document.querySelector(".reglages");
+  const roB = new ResizeObserver(() => document.documentElement.style.setProperty("--haut", barre.offsetHeight + "px"));
+  roB.observe(barre);
+  calculer();
+  construireFrise();
+  construireCarte();
+  rendre(false);
+  const ro2 = new ResizeObserver(() => { if (R) { dessinerSerie(); dessinerParHeure(); } });
+  ro2.observe(document.getElementById("ts"));
+}
+demarrer();
+}
+</script>
+</body>
+</html>

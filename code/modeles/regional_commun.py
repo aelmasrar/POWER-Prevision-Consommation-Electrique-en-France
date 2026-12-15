@@ -219,8 +219,8 @@ def construire(donnees: dict, prevue: bool) -> dict:
             w = v.notna().mul(pop.values, axis=1)
             sorties[col] = (v.fillna(0).mul(pop.values, axis=1).sum(axis=1)
                             / w.sum(axis=1).replace(0, np.nan))
-            # heure où il manque une région : vide (on ne fabrique pas une France à 11 régions)
-            sorties[col][v.isna().any(axis=1)] = np.nan
+            # une région sans valeur à cette heure : moyenne repondérée sur les autres, comme
+            # la série FR de 04_meteo_meteofrance.py (Rouen n'a pas de rayonnement avant 2022)
         return pd.DataFrame(sorties).astype("float32")
 
     fr_obs, fr_prev = france(obs), france(prev)

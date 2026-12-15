@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard POWER</title>
+<meta name="claude:search" content="Tableau de bord du projet POWER : une carte de France plein écran, éclairée et texturée, dont les 12 régions passent du vert au jaune puis au rouge selon leur consommation électrique, l'écart à la normale ou l'erreur des modèles LightGBM, XGBoost et CatBoost. Cliquer une région zoome dessus ; une journée type s'anime heure par heure ; des cartes de graphiques translucides défilent sur la carte.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="fond" aria-hidden="true"></div>
+<svg id="carte" role="group" aria-label="Carte des régions de France métropolitaine"></svg>
+<div id="grain" aria-hidden="true"></div>
+
+<header id="zone" class="verre">
+  <div class="marque">POWER · prévision de la consommation électrique</div>
+  <div class="ligne-zone">
+    <button id="retour" class="rond" hidden aria-label="Revenir à la France">←</button>
+    <h1 id="zone-nom">France</h1>
+  </div>
+  <p id="zone-sous">12 régions · du 1 janv. 2022 au 31 déc. 2024</p>
+  <div class="kpis">
+    <div class="kpi"><div class="v" id="k-conso">–</div><div class="l">conso moyenne</div></div>
+    <div class="kpi"><div class="v" id="k-norm">–</div><div class="l">par rapport à la normale</div></div>
+    <div class="kpi"><div class="v" id="k-err">–</div><div class="l" id="k-err-l">erreur du modèle</div></div>
+  </div>
+</header>
+
+<button id="ouvrir-reglages" class="verre pilule" aria-expanded="false" aria-controls="reglages">Réglages</button>
+<aside id="reglages" class="verre" aria-label="Réglages">
+  <div class="grp"><span>Modèle</span><div class="seg" id="seg-modele" role="radiogroup" aria-label="Modèle"></div></div>
+  <div class="grp"><span>Couleur de la carte</span>
+    <div class="seg" role="radiogroup" aria-label="Couleur de la carte">
+      <input type="radio" name="mode" id="mode-normale" value="normale" checked><label for="mode-normale">Écart à la normale</label>
+      <input type="radio" name="mode" id="mode-habitant" value="habitant"><label for="mode-habitant">Par habitant</label>
+      <input type="radio" name="mode" id="mode-erreur" value="erreur"><label for="mode-erreur">Erreur</label>
+    </div>
+  </div>
+  <div class="grp"><span>Période</span>
+    <select id="preset" aria-label="Période toute prête"></select>
+    <div class="dates"><input type="date" id="d0" aria-label="Début"><span>→</span><input type="date" id="d1" aria-label="Fin"></div>
+  </div>
+  <div class="grp"><span>Jours</span>
+    <div class="seg" role="radiogroup" aria-label="Jours">
+      <input type="radio" name="jours" id="jours-tous" value="tous" checked><label for="jours-tous">Tous</label>
+      <input type="radio" name="jours" id="jours-ouvres" value="ouvres"><label for="jours-ouvres">Ouvrés</label>
+      <input type="radio" name="jours" id="jours-repos" value="repos"><label for="jours-repos">Repos</label>
+    </div>
+  </div>
+</aside>
+
+<div id="legende" class="verre" aria-live="polite"></div>
+
+<div id="journee" class="verre">
+  <button id="lecture" class="rond" aria-label="Animer la journée type">▶</button>
+  <div class="curseur">
+    <label for="heure" id="heure-lab">Toute la journée</label>
+    <input type="range" id="heure" min="-1" max="23" step="1" value="-1" aria-describedby="heure-lab">
+  </div>
+</div>
+
+<section id="graphes" aria-label="Graphiques">
+  <button class="fleche" id="prec" aria-label="Graphique précédent">‹</button>
+  <div id="rail"></div>
+  <button class="fleche" id="suiv" aria-label="Graphique suivant">›</button>
+  <button id="replier" class="verre pilule" aria-expanded="true">Masquer les graphiques</button>
+</section>
+
+<div id="bulle" role="tooltip"></div>
+<div id="chargement"><div class="titre">POWER</div><div id="charge-txt">Chargement des données…</div><div class="barre"><div id="charge-barre"></div></div></div>
+
+<script src="lib/d3-7.8.5.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
