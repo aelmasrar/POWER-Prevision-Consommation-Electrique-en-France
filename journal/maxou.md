@@ -63,3 +63,23 @@
 - **Résultat** : Marche. 110 fichiers (13 scripts de modèles, 18 scripts de graphiques, 34 figures, 45 fichiers de résultats), environ 11 Mo.
 - **Chiffres** : aucun nouveau calcul. Rappel des derniers scores : CatBoost avec est_pont, validation sur 3 ans (2022-2024) dans `resultats/v6_ponts_validation_3ans/resume.csv`.
 - **Suite** : les scripts v2 à v5 calculent encore un score sur 2025, à retirer avant le test final de janvier. Les scripts de base 05, 06, 07, 12 et `schema_power.sql` ne sont pas dans ce commit.
+
+## 2026-12-09 : 2025 cachée jusqu'au test final
+
+- **Objectif** : ne plus regarder 2025 pendant les réglages, pour garder un test final honnête.
+- **Ce qui a été fait** : `TEST_FINAL = False` dans `code/modeles/commun.py`. `charger_base` coupe la base au 31/12/2024 et `decouper` ne renvoie plus de partie « test ». Les scripts qui ne servent qu'à noter 2025 (v0, v1, v2, g05, g07, g09, g11) s'arrêtent avec un message ; v3, v4, v5 sautent 2025 ; g01 à g04 gardent 2025 pour la description des données (`voir_2025=True`).
+- **Résultat** : Marche. Aucun score 2025 n'est recalculé tant que le drapeau vaut False.
+- **Suite** : passer `TEST_FINAL = True` UNE seule fois en janvier pour le test final. LightGBM et XGBoost ne sont pas couverts par ce drapeau.
+
+## 2026-12-14 : CatBoost noté avec la météo prévue TIGGE (v7)
+
+- **Objectif** : mesurer ce que coûte le passage de la météo mesurée à la météo prévue la veille (ECMWF TIGGE).
+- **Ce qui a été fait** : fusion des 5 parts TIGGE refaite (`hugo_get_forecast.py --fusion`), car le fichier fusionné du dépôt s'arrête au 12/11/2024. `code/modeles/catboost_v7_meteo_prevue_3ans.py` : 36 variables avec est_pont, apprentissage sur météo mesurée, 3 graines, plis 2022, 2023, 2024. Trois essais : A mesurée, B prévue TIGGE, C prévue corrigée du biais (biais mois × heure estimé sur les années passées). Figures `g15` et `g16`.
+- **Résultat** : Partiel. Sur 2024 seule, CatBoost avec météo prévue bat RTE J-1 ; sur la moyenne des 3 ans, non.
+- **Chiffres** : MAPE 2022 / 2023 / 2024 (moyenne) : A mesurée 2,59 / 2,42 / 1,47 (2,16 %) ; B TIGGE 3,23 / 3,19 / 1,84 (2,75 %) ; RTE J-1 1,98 / 2,73 / 2,86 (2,52 %). C corrigée : 2023 2,47 %, 2024 1,66 %. Biais TIGGE en température : −0,62 °C (trop froid), stable selon les années.
+- **Problème** : 2022 et 2023 sont mal prévues (rupture de la sobriété énergétique, biais d'environ +1,4 GW). Le fichier TIGGE fusionné (9 Mo, parquet) n'est pas dans Git : le refaire avec `hugo_get_forecast.py --fusion` et le placer dans `donnees/meteo_prevue_tigge/meteo_prevue_tigge_horaire.parquet`.
+- **Suite** : décision du groupe (15/12) : validation sur 2024 seule, comme le LightGBM. La limite sur 3 ans sera écrite dans le rapport.
+
+## 2026-12-15 : mise à jour du dépôt
+
+- **Ce qui a été fait** : ajout de v7 et de ses résultats légers (CSV), de g15, des scripts de base 05 (France + 12 régions par défaut), 06, 07, 08a, 08b, 12, de `schema_power.sql` à jour, de `catboost` dans `code/requirements.txt`, et des scripts modifiés le 09/12 (2025 cachée). Toujours sans `.cbm` ni `.parquet`.

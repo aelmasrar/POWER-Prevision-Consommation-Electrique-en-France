@@ -29,6 +29,25 @@ REFERENCE_RTE = "prevision_j1_mw"                     # prévision RTE de la vei
 # Découpage chronologique fixé par le groupe.
 ANNEES = {"train": (2012, 2023), "valid": (2024, 2024), "test": (2025, 2025)}
 
+# ---------------------------------------------------------------- test final
+# INTERRUPTEUR UNIQUE du test final. Tant qu'il vaut False, aucun script ne voit
+# 2025 : charger_base() coupe la base au 31/12/2024 (heure UTC), decouper() ne
+# renvoie pas de partie « test » et les scripts qui ne servaient qu'à noter 2025
+# s'arrêtent avec un message. Tous les choix (variables, réglages, modèle) se
+# font sur la validation 3 ans (2022, 2023, 2024).
+# Passer à True UNE SEULE FOIS, en janvier, quand le modèle final est figé.
+TEST_FINAL = False
+DERNIERE_ANNEE_VISIBLE = 2024
+
+
+def bloquer_sans_test_final(nom_script: str) -> None:
+    """Arrête un script qui ne sert qu'à noter 2025, tant que TEST_FINAL vaut False."""
+    if not TEST_FINAL:
+        raise SystemExit(
+            f"{nom_script} : ce script note l'année 2025 (test final). Bloqué tant que "
+            "TEST_FINAL = False dans code/modeles/commun.py. Pour comparer des essais, "
+            "utiliser la validation 3 ans (catboost_v6_ponts_validation_3ans.py).")
+
 
 # ---------------------------------------------------------------- lecture
 def adresse_base() -> str:
@@ -42,8 +61,12 @@ def adresse_base() -> str:
     sys.exit("DATABASE_URL introuvable : créer POWER/.env avec DATABASE_URL=postgresql://...")
 
 
-def charger_base(rafraichir: bool = False) -> pd.DataFrame:
-    """Renvoie la vue v_base_modele, indexée par heure_utc, triée, sans trou d'index."""
+def charger_base(rafraichir: bool = False, voir_2025: bool = False) -> pd.DataFrame:
+    """Renvoie la vue v_base_modele, indexée par heure_utc, triée, sans trou d'index.
+
+    Sans TEST_FINAL, la base s'arrête au 31/12/2024 (le cache garde tout).
+    voir_2025=True : réservé aux figures qui DÉCRIVENT les données (g01 à g04),
+    jamais à un modèle ni à un score."""
     if CACHE.exists() and not rafraichir:
         df = pd.read_parquet(CACHE)
     else:
@@ -57,6 +80,8 @@ def charger_base(rafraichir: bool = False) -> pd.DataFrame:
         df.to_parquet(CACHE)
     df.index = pd.to_datetime(df.index, utc=True)
     df = df.sort_index()
+    if not (TEST_FINAL or voir_2025):
+        df = df[df.index.year <= DERNIERE_ANNEE_VISIBLE]
 
     # Les lags se font par décalage de lignes : il faut une heure par ligne, sans trou.
     attendu = pd.date_range(df.index[0], df.index[-1], freq="h", tz="UTC")
@@ -110,10 +135,12 @@ CATEGORIELLES_V0 = ["saison"]
 # ---------------------------------------------------------------- découpage
 def decouper(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Train 2012-2023 / valid 2024 / test 2025, en retirant les heures sans conso
-    (les 14 heures vides des changements d'heure d'octobre)."""
+    (les 14 heures vides des changements d'heure d'octobre).
+    Pas de partie « test » tant que TEST_FINAL vaut False."""
     df = df[df[CIBLE].notna()]
     annee = df.index.year
-    return {nom: df[(annee >= a) & (annee <= b)] for nom, (a, b) in ANNEES.items()}
+    return {nom: df[(annee >= a) & (annee <= b)] for nom, (a, b) in ANNEES.items()
+            if nom != "test" or TEST_FINAL}
 
 
 # ---------------------------------------------------------------- évaluation

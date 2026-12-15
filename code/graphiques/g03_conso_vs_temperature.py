@@ -11,7 +11,7 @@ from matplotlib.ticker import FuncFormatter
 
 import outils_graphiques as og
 
-df = og.charger_base()
+df = og.charger_base(voir_2025=True)    # description des données, pas un score
 df = df[df["conso_mw"].notna()]
 jour = (df.tz_convert("Europe/Paris")
           .resample("D")

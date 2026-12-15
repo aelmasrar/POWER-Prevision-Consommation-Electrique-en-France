@@ -10,6 +10,8 @@ from matplotlib.ticker import FuncFormatter
 
 import outils_graphiques as og
 
+og.bloquer_sans_test_final("g09_erreur_jour_par_jour.py")  # figure sur 2025
+
 PARTIE = "test"
 N_PIRES = 4
 

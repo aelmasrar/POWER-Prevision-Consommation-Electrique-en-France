@@ -24,7 +24,7 @@ import pandas as pd
 from catboost import CatBoostRegressor, Pool
 
 from catboost_v1_tempo_evenements import ESSAIS, PARAMS, pool
-from commun import CIBLE, ajouter_features_v0, charger_base, decouper, metriques
+from commun import bloquer_sans_test_final, CIBLE, ajouter_features_v0, charger_base, decouper, metriques
 
 SORTIE = Path(__file__).resolve().parent / "resultats" / "options"
 FEATURES = ESSAIS["v0 + tous"]
@@ -47,6 +47,7 @@ def poids_recents(d: pd.DataFrame, demi_vie_ans: float) -> np.ndarray:
 
 
 def main() -> None:
+    bloquer_sans_test_final("catboost_v2_options.py")
     parties = decouper(ajouter_features_v0(charger_base()))
     tr, va, te = parties["train"], parties["valid"], parties["test"]
     cat_v1 = ["saison"]

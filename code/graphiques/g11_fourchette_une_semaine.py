@@ -12,6 +12,8 @@ from matplotlib.ticker import FuncFormatter
 
 import outils_graphiques as og
 
+og.bloquer_sans_test_final("g11_fourchette_une_semaine.py")  # figure sur 2025
+
 p = pd.read_parquet(og.RESULTATS / "incertitude" / "predictions_2024_2025.parquet")
 p.index = pd.to_datetime(p.index, utc=True)
 paris = p.index.tz_convert("Europe/Paris")

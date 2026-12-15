@@ -31,7 +31,7 @@ import pandas as pd
 from catboost import CatBoostRegressor
 
 from catboost_v1_tempo_evenements import ESSAIS, PARAMS, pool
-from commun import CIBLE, REFERENCE_RTE, ajouter_features_v0, charger_base, decouper, metriques
+from commun import bloquer_sans_test_final, CIBLE, REFERENCE_RTE, ajouter_features_v0, charger_base, decouper, metriques
 
 SORTIE = Path(__file__).resolve().parent / "resultats" / "optuna"
 FEATURES = ESSAIS["v0 + tous"]
@@ -40,6 +40,7 @@ GRAINES = (42, 7, 2025)
 
 
 def main() -> None:
+    bloquer_sans_test_final("catboost_v2_optuna.py")
     df = ajouter_features_v0(charger_base())
     parties = decouper(df)
     tr, va, te = (pool(parties[k], FEATURES) for k in ("train", "valid", "test"))

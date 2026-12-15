@@ -11,6 +11,8 @@ from matplotlib.ticker import FuncFormatter
 
 import outils_graphiques as og
 
+og.bloquer_sans_test_final("g05_semaine_reel_vs_prevision.py")  # figure sur 2025
+
 # Lundi de début de chaque semaine tracée (heure de Paris) et nom du fichier.
 DEBUTS = {
     "hiver": "2025-01-13",

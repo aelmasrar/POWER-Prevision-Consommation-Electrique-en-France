@@ -9,6 +9,8 @@ import pandas as pd
 
 import outils_graphiques as og
 
+og.bloquer_sans_test_final("g07_scores_catboost_vs_rte.py")  # figure sur 2025
+
 sc = pd.read_csv(og.RESULTATS / "catboost_v0_scores.csv")
 sc = sc[sc["partie"].isin(["valid", "test"])]
 tab = sc.pivot(index="partie", columns="modele", values="MAPE_%").loc[["valid", "test"]]

@@ -3,3 +3,4 @@ pyarrow
 requests
 numpy
 psycopg[binary]
+catboost

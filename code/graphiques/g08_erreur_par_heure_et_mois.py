@@ -8,7 +8,7 @@ import numpy as np
 
 import outils_graphiques as og
 
-PARTIE = "test"          # "valid" pour 2024
+PARTIE = "valid"         # 2024 ; "test" (2025) seulement après le test final
 
 p = og.charger_predictions()
 p = p[(p["partie"] == PARTIE) & p["reel_mw"].notna()].copy()

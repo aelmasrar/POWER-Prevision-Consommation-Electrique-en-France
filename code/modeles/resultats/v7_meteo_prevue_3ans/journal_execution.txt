@@ -1,0 +1,43 @@
+Météo prévue TIGGE : meteo_prevue_tigge_horaire.parquet, 26304 h du 2022-01-01 00:00:00+00:00 au 2024-12-31 23:00:00+00:00, 5 h sans température
+A. météo mesurée                     2022 graine   42 : 2.686 % (RTE 1.98 %), biais +1074 MW, 931 arbres (15 s)
+A. météo mesurée                     2022 graine    7 : 2.533 % (RTE 1.98 %), biais +1038 MW, 2417 arbres (31 s)
+A. météo mesurée                     2022 graine 2025 : 2.564 % (RTE 1.98 %), biais +1030 MW, 1640 arbres (20 s)
+A. météo mesurée                     2023 graine   42 : 2.415 % (RTE 2.73 %), biais +1045 MW, 1365 arbres (19 s)
+A. météo mesurée                     2023 graine    7 : 2.445 % (RTE 2.73 %), biais +1056 MW, 1569 arbres (22 s)
+A. météo mesurée                     2023 graine 2025 : 2.408 % (RTE 2.73 %), biais +1038 MW, 1883 arbres (25 s)
+A. météo mesurée                     2024 graine   42 : 1.475 % (RTE 2.86 %), biais -252 MW, 4585 arbres (60 s)
+A. météo mesurée                     2024 graine    7 : 1.469 % (RTE 2.86 %), biais -249 MW, 4655 arbres (61 s)
+A. météo mesurée                     2024 graine 2025 : 1.457 % (RTE 2.86 %), biais -252 MW, 4576 arbres (61 s)
+B. météo prévue TIGGE                2022 graine   42 : 3.303 % (RTE 1.98 %), biais +1482 MW, 931 arbres (13 s)
+B. météo prévue TIGGE                2022 graine    7 : 3.167 % (RTE 1.98 %), biais +1437 MW, 2424 arbres (30 s)
+B. météo prévue TIGGE                2022 graine 2025 : 3.209 % (RTE 1.98 %), biais +1443 MW, 1364 arbres (19 s)
+B. météo prévue TIGGE                2023 graine   42 : 3.194 % (RTE 2.73 %), biais +1468 MW, 1466 arbres (20 s)
+B. météo prévue TIGGE                2023 graine    7 : 3.192 % (RTE 2.73 %), biais +1468 MW, 1831 arbres (25 s)
+B. météo prévue TIGGE                2023 graine 2025 : 3.171 % (RTE 2.73 %), biais +1455 MW, 1909 arbres (25 s)
+B. météo prévue TIGGE                2024 graine   42 : 1.880 % (RTE 2.86 %), biais +88 MW, 1848 arbres (26 s)
+B. météo prévue TIGGE                2024 graine    7 : 1.840 % (RTE 2.86 %), biais +61 MW, 4151 arbres (55 s)
+B. météo prévue TIGGE                2024 graine 2025 : 1.801 % (RTE 2.86 %), biais +55 MW, 3994 arbres (54 s)
+C. prévue TIGGE corrigée du biais    2023 graine   42 : 2.478 % (RTE 2.73 %), biais +1050 MW, 1319 arbres (18 s)
+C. prévue TIGGE corrigée du biais    2023 graine    7 : 2.484 % (RTE 2.73 %), biais +1062 MW, 1913 arbres (26 s)
+C. prévue TIGGE corrigée du biais    2023 graine 2025 : 2.453 % (RTE 2.73 %), biais +1033 MW, 1909 arbres (26 s)
+C. prévue TIGGE corrigée du biais    2024 graine   42 : 1.660 % (RTE 2.86 %), biais -362 MW, 2790 arbres (40 s)
+C. prévue TIGGE corrigée du biais    2024 graine    7 : 1.664 % (RTE 2.86 %), biais -359 MW, 2817 arbres (39 s)
+C. prévue TIGGE corrigée du biais    2024 graine 2025 : 1.640 % (RTE 2.86 %), biais -367 MW, 3475 arbres (48 s)
+
+Moyennes sur 3 graines :
+                                  A. météo mesurée  B. météo prévue TIGGE  C. prévue TIGGE corrigée du biais
+MAPE 2022                                   2.594                  3.227                                NaN
+MAPE 2023                                   2.423                  3.186                              2.472
+MAPE 2024                                   1.467                  1.840                              1.655
+MAPE 3 ans                                  2.161                  2.751                                NaN
+RMSE MW 3 ans                            1447.694               1867.467                                NaN
+biais MW 3 ans                            614.218                995.106                                NaN
+MAPE ponts 3 ans                            3.011                  3.569                                NaN
+MAPE RTE J-1 3 ans                          2.523                  2.523                                NaN
+MAPE 2023-2024                              1.945                  2.513                              2.063
+RMSE MW 2023-2024                        1268.886               1695.037                           1371.078
+biais MW 2023-2024                        397.703                765.709                            342.664
+MAPE ponts 2023-2024                        2.565                  3.403                              2.740
+MAPE RTE J-1 2023-2024                      2.793                  2.793                              2.793
+arbres (moy.)                            2624.556               2213.111                           2370.500
+écart-type entre graines (moy.)             0.037                  0.041                              0.015

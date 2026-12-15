@@ -40,7 +40,7 @@ import pandas as pd
 from catboost import CatBoostRegressor
 
 from catboost_v1_tempo_evenements import ESSAIS, PARAMS, pool
-from commun import CIBLE, REFERENCE_RTE, ajouter_features_v0, charger_base, decouper, metriques
+from commun import bloquer_sans_test_final, CIBLE, REFERENCE_RTE, ajouter_features_v0, charger_base, decouper, metriques
 
 ICI = Path(__file__).resolve().parent
 SORTIE = ICI / "resultats" / "incertitude"
@@ -101,6 +101,7 @@ def pinball(reel, q, a) -> float:
 
 
 def main() -> None:
+    bloquer_sans_test_final("catboost_v2_incertitude.py")
     df = ajouter_features_v0(charger_base())
     parties = decouper(df)
     pools = {k: pool(parties[k], FEATURES) for k in parties}

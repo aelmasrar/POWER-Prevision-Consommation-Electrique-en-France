@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 from catboost import CatBoostRegressor, Pool
 
-from commun import (CATEGORIELLES_V0, CIBLE, FEATURES_V0, REFERENCE_RTE,
+from commun import (bloquer_sans_test_final, CATEGORIELLES_V0, CIBLE, FEATURES_V0, REFERENCE_RTE,
                     ajouter_features_v0, charger_base, decouper, evaluer)
 
 SORTIE = Path(__file__).resolve().parent / "resultats"
@@ -48,6 +48,7 @@ def pool(d: pd.DataFrame) -> Pool:
 
 
 def main() -> None:
+    bloquer_sans_test_final("catboost_v0.py")
     df = ajouter_features_v0(charger_base())
     parties = decouper(df)
     for nom, d in parties.items():

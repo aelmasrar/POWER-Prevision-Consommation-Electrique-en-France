@@ -72,10 +72,17 @@ def mw(x, _pos=None) -> str:
     return f"{x / 1000:.0f} GW"
 
 
-def charger_base() -> pd.DataFrame:
-    """Vue v_base_modele (copie locale, sinon lecture Neon une fois)."""
+def charger_base(voir_2025: bool = False) -> pd.DataFrame:
+    """Vue v_base_modele (copie locale, sinon lecture Neon une fois).
+    Sans TEST_FINAL, s'arrête fin 2024 ; voir_2025=True seulement pour décrire les données (g01-g04)."""
     from commun import charger_base as _charger
-    return _charger()
+    return _charger(voir_2025=voir_2025)
+
+
+def bloquer_sans_test_final(nom: str) -> None:
+    """Pour les figures qui montrent un score ou une prévision de 2025."""
+    from commun import bloquer_sans_test_final as _bloquer
+    _bloquer(nom)
 
 
 def charger_predictions() -> pd.DataFrame:
@@ -84,6 +91,9 @@ def charger_predictions() -> pd.DataFrame:
     p = pd.read_parquet(RESULTATS / "catboost_v0_predictions.parquet")
     p.index = pd.to_datetime(p.index, utc=True)
     p["heure_paris"] = p.index.tz_convert("Europe/Paris")
+    from commun import TEST_FINAL
+    if not TEST_FINAL:
+        p = p[p["partie"] != "test"]                    # 2025 caché avant le test final
     return p
 
 

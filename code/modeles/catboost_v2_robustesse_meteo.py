@@ -30,7 +30,7 @@ import pandas as pd
 from catboost import CatBoostRegressor
 
 from catboost_v1_tempo_evenements import ESSAIS, PARAMS, pool
-from commun import CIBLE, REFERENCE_RTE, ajouter_features_v0, charger_base, decouper, metriques
+from commun import bloquer_sans_test_final, CIBLE, REFERENCE_RTE, ajouter_features_v0, charger_base, decouper, metriques
 
 ICI = Path(__file__).resolve().parent
 SORTIE = ICI / "resultats" / "robustesse"
@@ -54,6 +54,7 @@ def bruit(index: pd.DatetimeIndex, sigma: float, rng: np.random.Generator) -> np
 
 
 def main() -> None:
+    bloquer_sans_test_final("catboost_v2_robustesse_meteo.py")
     base = charger_base()
     base["temperature_c"] = base["temperature_c"].astype("float64")
     df = ajouter_features_v0(base)

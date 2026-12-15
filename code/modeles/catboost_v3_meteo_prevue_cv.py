@@ -6,7 +6,8 @@ Demande du chef de groupe pour comparer les 3 modèles à égalité :
   2. Choisir les réglages par validation sur 3 années : pour chaque réglage,
      entraîner sur les années avant 2022 et noter 2022, puis avant 2023 -> 2023,
      puis avant 2024 -> 2024 ; garder le réglage de meilleure erreur MOYENNE.
-  3. Valider ce réglage sur 2024 (entraîné 2012-2023), et donner aussi le test 2025.
+  3. Valider ce réglage sur 2024 (entraîné 2012-2023). Le test 2025 n'est calculé que si
+     TEST_FINAL = True dans commun.py (test final de janvier) ; sinon 2025 n'est pas lu.
   4. Mesurer le surapprentissage : écart entre l'erreur sur les années
      d'entraînement et l'erreur sur l'année de validation, avant et après.
 
@@ -44,7 +45,8 @@ import pandas as pd
 from catboost import CatBoostRegressor
 
 from catboost_v1_tempo_evenements import ESSAIS, PARAMS, TEMPO, pool
-from commun import CIBLE, RACINE, REFERENCE_RTE, ajouter_features_v0, charger_base, metriques
+from commun import (CIBLE, RACINE, REFERENCE_RTE, TEST_FINAL, ajouter_features_v0, charger_base,
+                    metriques)
 
 SORTIE = Path(__file__).resolve().parent / "resultats" / "v3_meteo_prevue_cv"
 FICHIER_PREVUE = RACINE / "donnees" / "meteo_prevue" / "meteo_prevue_horaire.parquet"
@@ -153,7 +155,7 @@ def main() -> None:
     v24_mes = v24_mes[dispo.reindex(v24_mes.index)]
     v24_prv = annees(mixte, 2024, 2024)
     v24_prv = v24_prv[dispo.reindex(v24_prv.index)]
-    t25_mes, t25_prv = annees(mesuree, 2025, 2025), annees(mixte, 2025, 2025)
+    t25_mes, t25_prv = annees(mesuree, 2025, 2025), annees(mixte, 2025, 2025)   # vides sans TEST_FINAL
 
     essais = {
         "avant : v1, météo mesurée": (V1, v24_mes, t25_mes),
@@ -165,20 +167,26 @@ def main() -> None:
         m = entrainer(train, v24, reglage, graine)
         arbres = m.get_best_iteration() + 1
         res = {"essai": nom, **reglage, "graine": graine, "arbres": arbres}
-        for partie, d in (("train 2012-2023", train), ("valid 2024", v24), ("test 2025", t25)):
+        parties = [("train 2012-2023", train), ("valid 2024", v24)]
+        if TEST_FINAL:
+            parties.append(("test 2025", t25))
+        for partie, d in parties:
             p = predire(m, d)
             s = metriques(d[CIBLE], p)
             res[f"MAPE {partie}"], res[f"RMSE {partie}"] = s["MAPE_%"], s["RMSE_MW"]
             if graine == 42 and partie != "train 2012-2023":
                 preds[(nom, partie)] = pd.Series(p, index=d.index)
-        # Réentraîné sur 2012-2024 (nombre d'arbres x données en plus), testé sur 2025
-        n = int(round(arbres * len(trva) / len(train)))
-        m2 = entrainer(trva, None, reglage, graine, iterations=n)
-        res["MAPE test 2025 (réentr. 2012-2024)"] = metriques(t25[CIBLE], predire(m2, t25))["MAPE_%"]
+        texte = (f"{nom:38s} graine {graine:4d} : train {res['MAPE train 2012-2023']:.2f} % / "
+                 f"valid {res['MAPE valid 2024']:.2f} %")
+        if TEST_FINAL:
+            # Réentraîné sur 2012-2024 (nombre d'arbres x données en plus), testé sur 2025
+            n = int(round(arbres * len(trva) / len(train)))
+            m2 = entrainer(trva, None, reglage, graine, iterations=n)
+            res["MAPE test 2025 (réentr. 2012-2024)"] = metriques(t25[CIBLE], predire(m2, t25))["MAPE_%"]
+            texte += (f" / test {res['MAPE test 2025']:.2f} % "
+                      f"/ test réentr. {res['MAPE test 2025 (réentr. 2012-2024)']:.2f} %")
         lignes.append(res)
-        print(f"{nom:38s} graine {graine:4d} : train {res['MAPE train 2012-2023']:.2f} % / "
-              f"valid {res['MAPE valid 2024']:.2f} % / test {res['MAPE test 2025']:.2f} % "
-              f"/ test réentr. {res['MAPE test 2025 (réentr. 2012-2024)']:.2f} %", flush=True)
+        print(texte, flush=True)
         pd.DataFrame(lignes).to_csv(SORTIE / "final_par_graine.csv", index=False)
 
     fin = pd.DataFrame(lignes)
@@ -187,14 +195,15 @@ def main() -> None:
     fr["écart RMSE valid-train MW"] = fr["RMSE valid 2024"] - fr["RMSE train 2012-2023"]
     fr["ratio RMSE valid/train"] = fr["RMSE valid 2024"] / fr["RMSE train 2012-2023"]
     rte24 = metriques(v24_prv[CIBLE], v24_prv[REFERENCE_RTE])
-    rte25 = metriques(t25_prv[CIBLE], t25_prv[REFERENCE_RTE])
-    fr.loc["RTE J-1", ["MAPE valid 2024", "RMSE valid 2024", "MAPE test 2025", "RMSE test 2025"]] = \
-        [rte24["MAPE_%"], rte24["RMSE_MW"], rte25["MAPE_%"], rte25["RMSE_MW"]]
+    fr.loc["RTE J-1", ["MAPE valid 2024", "RMSE valid 2024"]] = [rte24["MAPE_%"], rte24["RMSE_MW"]]
+    if TEST_FINAL:
+        rte25 = metriques(t25_prv[CIBLE], t25_prv[REFERENCE_RTE])
+        fr.loc["RTE J-1", ["MAPE test 2025", "RMSE test 2025"]] = [rte25["MAPE_%"], rte25["RMSE_MW"]]
     fr.to_csv(SORTIE / "final_resume.csv")
     print("\nMoyenne sur 3 graines :\n", fr.round(3).T.to_string())
 
     out = pd.DataFrame({k[0] + " | " + k[1]: v for k, v in preds.items()})
-    out.to_parquet(SORTIE / "predictions_2024_2025.parquet")
+    out.to_parquet(SORTIE / ("predictions_2024_2025.parquet" if TEST_FINAL else "predictions_2024.parquet"))
 
 
 if __name__ == "__main__":

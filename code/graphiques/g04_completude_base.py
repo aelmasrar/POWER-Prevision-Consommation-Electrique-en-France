@@ -10,7 +10,7 @@ import numpy as np
 
 import outils_graphiques as og
 
-df = og.charger_base()
+df = og.charger_base(voir_2025=True)    # description des données, pas un score
 annee = df["heure_locale"].dt.year               # année à Paris (122 736 h en tout)
 
 sources = {

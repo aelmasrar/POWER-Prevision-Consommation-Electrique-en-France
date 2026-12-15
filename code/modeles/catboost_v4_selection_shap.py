@@ -10,7 +10,8 @@ Méthode :
      SHAP-X garde le PLUS PETIT nombre de variables dont la part cumulée atteint X %
      (part cumulée >= X %), pour X = 80, 85, 90.
   4. Réentraîner CatBoost avec ces seules variables (mêmes réglages, mêmes graines),
-     noter train 2012-2023, validation 2024 (météo prévue, 8 339 h) et test 2025.
+     noter train 2012-2023, validation 2024 (météo prévue, 8 339 h) et test 2025
+     (le test 2025 seulement si TEST_FINAL = True dans commun.py).
   5. Mesurer le temps d'entraînement (fit seul, avec arrêt anticipé sur 2024).
 
 Usage (depuis le dossier POWER, avec le python de Spyder ; ~30-40 min sur 4 cœurs) :
@@ -32,7 +33,7 @@ from catboost import CatBoostRegressor
 
 import catboost_v3_meteo_prevue_cv as v3
 from catboost_v1_tempo_evenements import TEMPO, pool
-from commun import CIBLE, metriques
+from commun import CIBLE, TEST_FINAL, metriques
 
 SORTIE = Path(__file__).resolve().parent / "resultats" / "v4_selection_shap"
 FEATURES = [f for f in v3.ESSAIS["v0 + tous"] if f not in TEMPO]     # 35 variables
@@ -53,6 +54,8 @@ def noter(nom, features, graine, m, duree, train, v24, t25):
     res = {"modele": nom, "nb_variables": len(features), "graine": graine,
            "arbres": m.get_best_iteration() + 1, "duree_entrainement_s": duree}
     for partie, d in (("train", train), ("valid", v24), ("test", t25)):
+        if partie == "test" and not TEST_FINAL:
+            continue                                    # 2025 non lu avant le test final
         s = metriques(d[CIBLE], m.predict(pool(d, features)))
         res |= {f"RMSE {partie}": s["RMSE_MW"], f"MAE {partie}": s["MAE_MW"],
                 f"MAPE {partie}": s["MAPE_%"]}
@@ -68,8 +71,9 @@ def main() -> None:
     train = v3.annees(mesuree, 2012, 2023)
     v24 = v3.annees(mixte, 2024, 2024)
     v24 = v24[dispo.reindex(v24.index)]                 # 8 339 h avec météo prévue
-    t25 = v3.annees(mixte, 2025, 2025)
-    print(f"{len(FEATURES)} variables ; train {len(train)} h, valid {len(v24)} h, test {len(t25)} h")
+    t25 = v3.annees(mixte, 2025, 2025)                  # vide sans TEST_FINAL
+    print(f"{len(FEATURES)} variables ; train {len(train)} h, valid {len(v24)} h"
+          + (f", test {len(t25)} h" if TEST_FINAL else ""))
 
     # ------------------------------------------- 1-2. modèle complet + SHAP
     lignes, shap = [], []

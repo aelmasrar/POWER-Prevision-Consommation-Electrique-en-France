@@ -10,7 +10,7 @@ from matplotlib.ticker import FuncFormatter
 
 import outils_graphiques as og
 
-df = og.charger_base()
+df = og.charger_base(voir_2025=True)    # description des données, pas un score
 jour = df["conso_mw"].tz_convert("Europe/Paris").resample("D").mean()
 lisse = jour.rolling(365, center=True, min_periods=365).mean()   # pas de moyenne sur une demi-année aux bords
 
