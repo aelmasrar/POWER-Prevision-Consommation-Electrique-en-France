@@ -16,6 +16,20 @@ prévision J-1 de RTE, puis enregistre dans `figures/` six graphiques :
 Lancer :  python train_lightgbm.py
 Variante qui ajoute Tempo et evt_imprevisible (hors règle des 48 h) :
           VARIANTE=avec_tempo python train_lightgbm.py
+Validation 2024 en météo PRÉVUE la veille (table meteo_prevue de Neon) :
+          METEO=prevue python train_lightgbm.py
+  L'entraînement reste en météo mesurée (<= 2023) : Neon n'a pas de météo
+  prévue avant 2024. Seule la météo de 2024 est remplacée ; 2025 (test) n'est
+  pas lue. Arrêt anticipé et scores sur les heures où la prévision existe.
+  Figures : figures/lightgbm_prevue_*.png (les figures officielles ne bougent
+  pas).
+Entraînement ET validation en météo prévue (ECMWF TIGGE, parts locales de
+l'équipe dans donnees/meteo_prevue_tigge/) :
+          METEO=tigge python train_lightgbm.py
+  Avant 2022 : météo mesurée (pas de prévision avant 02/2022) ;
+  2022-2024 : météo prévue TIGGE. Trous TIGGE comblés, aucune heure retirée :
+  05/2024 par la prévision Open-Meteo de Neon, 01/2022, 08/2022 et 01/2023
+  par la mesurée (aucune prévision n'existe). Figures : lightgbm_tigge_*.
 """
 
 import os
@@ -45,10 +59,17 @@ FUITE_48H = {"tempo_couleur", "evt_imprevisible"}
 # fait doublon ; les autres evt_* n'apportent rien ou dégradent.
 EVT_GARDES = {"evt_energie"}
 VARIANTE = os.environ.get("VARIANTE", "standard")
+# "mesuree", "prevue" (Open-Meteo de Neon, validation 2024 seulement) ou
+# "tigge" (ECMWF TIGGE local : entraînement 2022-23 ET validation 2024).
+METEO = os.environ.get("METEO", "mesuree")
+DOSSIER_TIGGE = "donnees/meteo_prevue_tigge"
+COLS_METEO = ["temperature_c", "humidite_pct", "vent_ms", "rayonnement_wm2",
+              "ensoleillement_min", "precipitation_mm"]
 # Toute colonne texte devient une catégorie : LightGBM les gère nativement
 # (pas de one-hot), mais refuse le texte brut.
 DOSSIER = "figures"
-PREFIXE = "lightgbm"
+PREFIXE = {"prevue": "lightgbm_prevue",
+           "tigge": "lightgbm_tigge"}.get(METEO, "lightgbm")
 
 # Réglage choisi le 24/11/2026 par validation glissante (2022, 2023, 2024,
 # voir experiences_lightgbm.py) : arbres plus simples (31 feuilles, 400 lignes
@@ -119,6 +140,73 @@ def charger():
     return df
 
 
+def charger_meteo_prevue():
+    """Météo prévue la veille (Open-Meteo), France, 2024 SEULEMENT.
+    2025 est le test : on ne la lit pas."""
+    from sqlalchemy import create_engine, text
+
+    load_dotenv()
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise SystemExit("DATABASE_URL introuvable : vérifie le fichier .env")
+    p = pd.read_sql(
+        text(f"SELECT {DATE_COL}, {', '.join(COLS_METEO)} FROM meteo_prevue "
+             "WHERE code_region = 'FR' AND heure_utc >= '2024-01-01' "
+             "AND heure_utc < '2025-01-01' ORDER BY heure_utc"),
+        create_engine(url),
+    )
+    p[DATE_COL] = pd.to_datetime(p[DATE_COL], utc=True)
+    return p.set_index(DATE_COL)
+
+
+def charger_meteo_tigge():
+    """Météo prévue la veille, ECMWF via TIGGE (run 00 h UTC de J-1,
+    échéances 24-48 h), France, 2022-2024. Fusion des 5 parts de l'équipe,
+    lues en local (pas dans Neon). 2025 n'est pas gardée."""
+    import glob
+    parts = [pd.read_parquet(f) for f in
+             sorted(glob.glob(f"{DOSSIER_TIGGE}/*_meteo_prevue_horaire.parquet"))]
+    p = pd.concat(parts).reset_index()
+    p = p[p["code_region"] == "FR"].drop_duplicates(DATE_COL)
+    p[DATE_COL] = pd.to_datetime(p[DATE_COL], utc=True)
+    p = p.set_index(DATE_COL).sort_index()[COLS_METEO]
+    return p[p.index.year <= 2024]
+
+
+def meteo_tigge_comblee():
+    """TIGGE, et là où TIGGE manque, la prévision Open-Meteo de Neon (2024
+    seulement : Neon n'a rien avant). Le reste des trous (01/2022, 08/2022,
+    01/2023) sera comblé en mesurée par avec_meteo_prevue(combler=True)."""
+    t = charger_meteo_tigge()
+    t = t[t.notna().all(axis=1)]
+    o = charger_meteo_prevue()
+    o = o[o.notna().all(axis=1)]
+    return t.combine_first(o)
+
+
+def avec_meteo_prevue(df, prevue, annees=(2024,), combler=False):
+    """Remplace la météo mesurée des années données par la prévue.
+    combler=False : les heures sans prévision complète passent à vide et
+    sortent du jeu (preparer retire les lignes incomplètes).
+    combler=True : elles gardent la météo déjà en place (mesurée), pour ne
+    perdre aucune heure."""
+    df = df.copy()
+    for an in annees:
+        a_remplacer = df.index.year == an
+        p = prevue.reindex(df.index[a_remplacer])
+        complet = p.notna().all(axis=1)
+        for col in COLS_METEO:
+            if combler:
+                df.loc[a_remplacer, col] = p[col].where(
+                    complet, df.loc[a_remplacer, col]).values
+            else:
+                df.loc[a_remplacer, col] = p[col].values
+        print(f"Météo prévue {an} : {int(complet.sum())} h complètes sur "
+              f"{len(p)}" + (f", {int((~complet).sum())} h comblées en "
+                             "mesurée" if combler else ""))
+    return df
+
+
 def diagnostic(df):
     """Ce qui manque dans la base, avant toute suppression de lignes."""
     print("\n--- Valeurs manquantes par colonne ---")
@@ -126,6 +214,37 @@ def diagnostic(df):
     print(manquantes[manquantes > 0].head(10) if manquantes.any() else "aucune")
     print("\n--- Lignes complètes par année ---")
     print(df.notna().all(axis=1).groupby(df.index.year).agg(["sum", "size"]))
+
+
+def ponts_et_feries(df):
+    """Ajoute pont, veille_ferie et lendemain_ferie (0/1), en heure de Paris.
+
+    Appelée par preparer depuis le 06/12/2026 (modèle officiel : 32 variables).
+
+    Pont : jour ouvré non férié coincé entre un férié et un week-end
+    (vendredi après un jeudi férié, lundi avant un mardi férié). Connus des
+    mois à l'avance : règle des 48 h respectée. Ajoutés le 30/11/2026 : les
+    ponts étaient surestimés de 2,5 GW (le modèle les prenait pour des jours
+    ouvrés) ; avec ces trois variables, l'erreur des ponts est divisée par 2,5
+    à 4 sur 2022-2024, sans changer l'erreur moyenne (3 graines).
+    """
+    jour = df["heure_locale"].dt.normalize().dt.tz_localize(None)
+    j = (pd.DataFrame({"jour": jour, "ferie": df["est_ferie"].astype(int),
+                       "we": df["est_weekend"].astype(int)})
+         .groupby("jour").max())
+    j = j.reindex(pd.date_range(j.index.min(), j.index.max(), freq="D"))
+    j["we"] = j["we"].fillna(pd.Series((j.index.weekday >= 5).astype(int),
+                                       index=j.index))
+    j["ferie"] = j["ferie"].fillna(0)
+    ferie = j["ferie"] == 1
+    libre = ferie | (j["we"] == 1)
+    f_avant = ferie.shift(1, fill_value=False)
+    f_apres = ferie.shift(-1, fill_value=False)
+    pont = ~libre & ((f_avant & libre.shift(-1, fill_value=False))
+                     | (f_apres & libre.shift(1, fill_value=False)))
+    df["pont"] = jour.map(pont.astype(int)).values
+    df["veille_ferie"] = jour.map(f_apres.astype(int)).values
+    df["lendemain_ferie"] = jour.map(f_avant.astype(int)).values
 
 
 def preparer(df):
@@ -136,6 +255,8 @@ def preparer(df):
     df["heure"] = locale.dt.hour
     df["jour_annee"] = locale.dt.day_of_year
     df["mois_num"] = locale.dt.month
+    # Ponts et jours autour des fériés (connus des mois à l'avance).
+    ponts_et_feries(df)
 
     # Règle du projet : rien d'inconnu la veille, donc au moins 48 h de recul.
     # Grille horaire complète pour que les décalages restent justes même s'il
@@ -214,7 +335,10 @@ COULEUR_FAMILLE = {"Passé de la conso": ORANGE, "Météo": VERT,
 def fig_semaines(valid, pred, chemin):
     """Réel, LightGBM et RTE sur une semaine d'hiver et une d'été."""
     fig, axes = plt.subplots(2, 1, figsize=(11, 6.5))
-    periodes = [("2024-01-08", "2024-01-15", "Une semaine de janvier 2024"),
+    # En météo prévue, Neon commence le 19/01/2024 : semaine de janvier décalée.
+    jan = ("2024-01-22", "2024-01-29") if METEO in ("prevue", "tigge") else \
+          ("2024-01-08", "2024-01-15")
+    periodes = [(*jan, "Une semaine de janvier 2024"),
                 ("2024-07-08", "2024-07-15", "Une semaine de juillet 2024")]
     for ax, (debut, fin, titre) in zip(axes, periodes):
         m = (valid.index >= debut) & (valid.index < fin)
@@ -378,6 +502,15 @@ def main(df=None, figures=True):
     if df is None:
         df = charger()
         diagnostic(df)
+    mesuree = None
+    if METEO in ("prevue", "tigge"):
+        # Version mesurée gardée pour comparer sur les mêmes heures.
+        mesuree, _, _ = preparer(df.copy())
+        if METEO == "prevue":
+            df = avec_meteo_prevue(df, charger_meteo_prevue())
+        else:
+            df = avec_meteo_prevue(df, meteo_tigge_comblee(),
+                                   annees=(2022, 2023, 2024), combler=True)
     df, features, cat = preparer(df)
 
     train = df[df.index.year <= 2023]
@@ -410,13 +543,20 @@ def main(df=None, figures=True):
     y = valid[TARGET_COL]
 
     print("\n" + "=" * 78)
-    print(f"RÉSULTATS SUR LA VALIDATION 2024 ({len(valid)} heures communes)")
+    print(f"RÉSULTATS SUR LA VALIDATION 2024 ({len(valid)} heures communes)"
+          + (", MÉTÉO PRÉVUE LA VEILLE" if METEO in ("prevue", "tigge") else
+             ", météo mesurée (optimiste)"))
     print("=" * 78)
     s_train = scores(train[TARGET_COL], model.predict(train[features]))
     print(f"(LightGBM sur l'entraînement : RMSE {s_train['rmse']:.0f} MW)")
-    for nom, p in [("LightGBM     ", pred),
-                   ("Prévision RTE", valid["prevision_j1_mw"]),
-                   ("Naïve 7 jours", valid["lag_168h"])]:
+    lignes = [("LightGBM     ", pred)]
+    if mesuree is not None:
+        # Même modèle, météo mesurée, mêmes heures : ce que coûte la prévision.
+        lignes.append(("LGBM mesurée ", pd.Series(model.predict(
+            mesuree.loc[valid.index, features]), index=valid.index)))
+    lignes += [("Prévision RTE", valid["prevision_j1_mw"]),
+               ("Naïve 7 jours", valid["lag_168h"])]
+    for nom, p in lignes:
         s = scores(y, p)
         print(f"{nom}  MAE {s['mae']:6.0f} MW  RMSE {s['rmse']:6.0f} MW  "
               f"R² {s['r2']:.4f}  MAPE {s['mape']:5.2f} %  "
