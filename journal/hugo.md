@@ -223,3 +223,35 @@
 - **Résultat** : Marche, avec les résultats de l'essai rapide.
 - **Chiffres** : vague de froid du 8 au 18/12/2022 : conso France 10,5 % au-dessus de la normale, jusqu'à +32 % en Pays de la Loire, −1,5 % en PACA.
 - **Suite** : relancer `construire_dashboard.py` après le calcul complet ; créer le projet Firebase et `firebase deploy` (voir `dashboard/LISEZMOI.md`).
+
+## 2026-12-15 : dashboard, couleur par niveau de conso
+
+- **Objectif** : pouvoir colorer la carte directement par niveau de conso (conso élevée = rouge), et pas seulement par l'écart à la normale ou par l'erreur.
+- **Ce qui a été fait** : nouveau choix « Conso » (conso moyenne de la région en MW sur la période ou à l'heure choisie), mis par défaut, dans `dashboard/public/` (index.html, app.js, style.css). Les choix « Par habitant », « Vs normale » et « Erreur » restent.
+- **Résultat** : Marche (testé dans Chromium, aucune erreur).
+- **Chiffres** : 2022-2024 : de 1 992 MW (Centre-Val de Loire, vert) à 7 392 MW (Île-de-France, rouge).
+- **Suite** : aucune.
+
+## 2026-12-15 : dashboard épuré
+
+- **Objectif** : l'écran était trop chargé (réglages, légende, 7 graphiques et chiffres affichés en même temps) ; garder tout accessible, mais n'afficher d'emblée que l'essentiel, comme un dashboard pro.
+- **Ce qui a été fait** : dans `dashboard/public/`, à l'ouverture il ne reste que la carte, le nom de la zone avec 3 chiffres, le choix de la couleur (Conso, Par habitant, Vs normale, Erreur), une légende fine et la journée type. Modèle, période et jours sont rangés dans un bouton « Filtres » qui résume le choix en cours (ex. « LightGBM · 2022 à 2024 ») et ouvre un panneau. Les 7 graphiques sont repliés derrière un bouton « Analyses ». Version téléphone revue (filtres en haut, couleur et journée type en bas).
+- **Résultat** : Marche (Chromium, ordinateur et téléphone, aucune erreur).
+- **Chiffres** : aucun.
+- **Suite** : aucune.
+
+## 2026-12-16 : dashboard, métriques du modèle national affichées
+
+- **Objectif** : afficher aussi les erreurs du modèle national (MAE, RMSE, MAPE, biais, R²), recalculées selon la période, les heures et les jours choisis.
+- **Ce qui a été fait** : dans `dashboard/public/app.js`, pour la France : tableau « Les trois modèles » avec une ligne régionale et une ligne nationale par modèle (le meilleur en vert pour chaque mesure) ; carte « National ou régional ? » avec un choix de mesure (MAE, RMSE, MAPE, biais) et le gain du régional ; courbe nationale en pointillés dans « Erreur selon l'heure » ; erreur nationale à côté de l'erreur régionale dans les chiffres du haut (aussi à l'heure choisie de la journée type). En région, une note rappelle que le modèle national ne prévoit que la France. Le projet Firebase s'appelle `power-dashboard-34132` (`dashboard/.firebaserc`).
+- **Résultat** : Marche (Chromium, aucune erreur).
+- **Chiffres** : essai rapide, 2022-2024, MAPE France national / régional : LightGBM 4,08 / 3,76 %, XGBoost 4,03 / 3,58 %, CatBoost 4,60 / 3,64 %.
+- **Suite** : `firebase deploy --only hosting` depuis `dashboard/`.
+
+## 2026-12-16 : dashboard, zoom plus fluide et panneaux façon « Liquid Glass »
+
+- **Objectif** : le zoom sur une région saccadait ; donner aux capsules et panneaux un aspect proche du Liquid Glass d'Apple.
+- **Ce qui a été fait** : dans `dashboard/public/app.js`, le halo et l'ombre portée de la France ne sont plus des filtres SVG (recalculés à chaque image du zoom) mais une image calculée une seule fois au chargement et au redimensionnement ; découpe inutile de l'éclairage retirée. Rendu identique à l'œil (comparaison côte à côte). Dans `style.css`, verre plus clair et plus translucide, flou plus fort, bord lumineux et reflet en haut, capsules et boutons entièrement arrondis, bouton actif en « lentille » brillante. Le vrai Liquid Glass (réfraction) n'existe pas pour le web ; c'est une imitation en CSS.
+- **Résultat** : Marche (Chromium, aucune erreur).
+- **Chiffres** : pendant le zoom (1,2 s, rendu sans carte graphique) : 11 images et pire pause de 250 ms avant, 37 images et pire pause de 67 ms après (28 images après l'ajout du verre plus flou).
+- **Suite** : aucune.

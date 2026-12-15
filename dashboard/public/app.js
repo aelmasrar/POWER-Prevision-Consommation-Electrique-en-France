@@ -18,7 +18,7 @@ const NAT = "#8a96a1", INK = "#eef2f5", MUTE = "#9aa7b2";
 const SPECTRE = d3.interpolateRgbBasis(["#1f9e63", "#55c271", "#c8d65b", "#f4d35e", "#f39a3f", "#e5383b"]);
 
 let D, NR, NM, NH, ND, REEL, PRED, NAT_P, JOUR, HEURE, jour0, moisJ, ouvreJ;
-const S = {m: 0, mode: "normale", d0: 0, d1: 0, jours: "tous", heure: -1, zone: -1};
+const S = {m: 0, mode: "conso", d0: 0, d1: 0, jours: "tous", heure: -1, zone: -1};
 let R = null;
 
 // ------------------------------------------------------------------ chargement
@@ -65,6 +65,7 @@ function calculer() {
     hErr: Array.from({length: NM}, () => new Float64Array(24)), hErrN: Array.from({length: NM}, () => new Float64Array(24))});
   const reg = Array.from({length: NR}, zone);
   const fra = zone(); fra.nat = Array.from({length: NM}, z);
+  fra.natErr = Array.from({length: NM}, () => new Float64Array(24)); fra.natErrN = Array.from({length: NM}, () => new Float64Array(24));
   const long = S.d1 - S.d0 + 1, parJour = long > 14, nPts = parJour ? long : long * 24;
   const serie = () => ({reel: new Float64Array(nPts), n: new Float64Array(nPts), p: Array.from({length: NM}, () => new Float64Array(nPts)), np: Array.from({length: NM}, () => new Float64Array(nPts)), nat: Array.from({length: NM}, () => new Float64Array(nPts)), nn: Array.from({length: NM}, () => new Float64Array(nPts))});
   const ts = Array.from({length: NR + 1}, serie);
@@ -107,6 +108,7 @@ function calculer() {
       ajoute(fra.m[m], sumR, sumP[m]);
       ajoute(fra.nat[m], sumR, pn * 2);
       fra.hErr[m][h] += Math.abs(sumP[m] - sumR) / sumR; fra.hErrN[m][h]++;
+      fra.natErr[m][h] += Math.abs(pn * 2 - sumR) / sumR; fra.natErrN[m][h]++;
       t.p[m][k] += sumP[m]; t.np[m][k]++;
       t.nat[m][k] += pn * 2; t.nn[m][k]++;
     }
@@ -130,6 +132,7 @@ function valeur(z, mode = S.mode, h = S.heure) {
   const reel = h < 0 ? g.reel : g.hReel[h], norm = h < 0 ? g.norm : g.hNorm[h], n = h < 0 ? g.nreel : g.hN[h];
   if (!n) return NaN;
   if (mode === "normale") return (reel / norm - 1) * 100;
+  if (mode === "conso") return reel / n;   // MW
   return reel / n * 1e6 / (pop * 1000);   // W par habitant
 }
 // échelle : du plus bas (vert) au plus haut (rouge) parmi les régions, sur toutes les heures quand on anime la journée
@@ -146,8 +149,8 @@ function domaine() {
   if (b - a < 1e-6) b = a + 1;
   return [a, b];
 }
-const UNITE = {normale: " %", habitant: " W/hab.", erreur: " %"};
-const fmtMode = v => S.mode === "normale" ? sg(v) + " %" : S.mode === "habitant" ? f0(v) + " W" : f1(v) + " %";
+const fmtMW = v => Math.abs(v) >= 10000 ? f1(v / 1000) + " GW" : f0(v) + " MW";
+const fmtMode = v => S.mode === "normale" ? sg(v) + " %" : S.mode === "habitant" ? f0(v) + " W" : S.mode === "conso" ? fmtMW(v) : f1(v) + " %";
 
 // ------------------------------------------------------------------ carte
 let proj, chemin, svg, monde, zoom, feats, couleur;
@@ -155,26 +158,18 @@ function construireCarte() {
   svg = d3.select("#carte");
   feats = D.geo.features;
   const defs = svg.append("defs");
-  // ombre portée de la France (relief), lumière venue du haut à gauche
-  const ombre = defs.append("filter").attr("id", "ombre").attr("x", "-20%").attr("y", "-20%").attr("width", "140%").attr("height", "150%");
-  ombre.append("feGaussianBlur").attr("in", "SourceAlpha").attr("stdDeviation", 14);
-  ombre.append("feOffset").attr("dx", 10).attr("dy", 22).attr("result", "o");
-  ombre.append("feComponentTransfer").append("feFuncA").attr("type", "linear").attr("slope", 0.75);
-  const lueur = defs.append("filter").attr("id", "lueur").attr("x", "-30%").attr("y", "-30%").attr("width", "160%").attr("height", "160%");
-  lueur.append("feGaussianBlur").attr("stdDeviation", 30);
   const lum = defs.append("linearGradient").attr("id", "lumiere").attr("x1", "0").attr("y1", "0").attr("x2", "1").attr("y2", "1");
   lum.append("stop").attr("offset", "0").attr("stop-color", "#fff").attr("stop-opacity", 0.30);
   lum.append("stop").attr("offset", "0.45").attr("stop-color", "#fff").attr("stop-opacity", 0.02);
   lum.append("stop").attr("offset", "1").attr("stop-color", "#000").attr("stop-opacity", 0.32);
-  const clip = defs.append("clipPath").attr("id", "france");
   monde = svg.append("g").attr("class", "monde");
-  monde.append("path").attr("class", "lueur").attr("filter", "url(#lueur)").attr("opacity", 0.45);
-  monde.append("path").attr("class", "socle").attr("filter", "url(#ombre)").attr("fill", "#000");
+  // halo et ombre portée : flous calculés une seule fois dans une image (un filtre SVG serait
+  // recalculé à chaque image du zoom, c'est ce qui le rendait saccadé)
+  monde.append("image").attr("class", "ombres").attr("preserveAspectRatio", "none").attr("pointer-events", "none");
   monde.append("path").attr("class", "epaisseur").attr("fill", "#0d1218");
   monde.append("g").attr("class", "regions");
-  monde.append("path").attr("class", "eclairage").attr("fill", "url(#lumiere)").attr("pointer-events", "none").attr("clip-path", "url(#france)");
+  monde.append("path").attr("class", "eclairage").attr("fill", "url(#lumiere)").attr("pointer-events", "none");
   monde.append("g").attr("class", "etiq");
-  clip.append("path");
   zoom = d3.zoom().scaleExtent([1, 8]).on("zoom", ev => {
     monde.attr("transform", ev.transform);
     monde.selectAll(".etiq g").attr("transform", d => `translate(${d.x},${d.y}) scale(${(d.z === S.zone ? 1.8 : 1) / ev.transform.k})`);
@@ -198,11 +193,9 @@ function placer() {
   svg.classed("petit", box[1][0] - box[0][0] < 520);
   const tout = {type: "FeatureCollection", features: feats};
   const dTout = chemin(tout);
-  monde.select(".lueur").attr("d", dTout).attr("fill", "#5c7d9c");
-  monde.select(".socle").attr("d", dTout);
+  cuireOmbres(dTout);
   monde.select(".epaisseur").attr("d", dTout).attr("transform", "translate(3,6)");
   monde.select(".eclairage").attr("d", dTout);
-  d3.select("#france path").attr("d", dTout);
   const reg = monde.select(".regions").selectAll("path").data(feats, f => f.properties.code).join("path")
     .attr("d", chemin)
     .attr("class", f => idx(f) >= 0 ? "reg" : "reg hors")
@@ -229,6 +222,22 @@ function placer() {
   colorer(false);
   if (S.zone >= 0) zoomer(S.zone, false);
 }
+function cuireOmbres(d) {
+  const W = svg.node().clientWidth, H = svg.node().clientHeight, r = Math.min(2, devicePixelRatio || 1);
+  const c = document.createElement("canvas");
+  c.width = Math.round(W * r); c.height = Math.round(H * r);
+  const x = c.getContext("2d");
+  x.scale(r, r);
+  const p = new Path2D(d), loin = W + 4000;   // la forme est dessinée hors champ, seule son ombre floue retombe dans l'image
+  const flou = (couleur, alpha, sigma, dx, dy) => {
+    x.save(); x.globalAlpha = alpha; x.shadowColor = couleur; x.shadowBlur = sigma * 2 * r;
+    x.shadowOffsetX = (loin + dx) * r; x.shadowOffsetY = dy * r;
+    x.translate(-loin, 0); x.fillStyle = "#000"; x.fill(p); x.restore();
+  };
+  flou("#5c7d9c", 0.45, 30, 0, 0);   // halo bleuté
+  flou("#000", 0.75, 14, 10, 22);    // ombre portée, lumière du haut à gauche
+  monde.select(".ombres").attr("x", 0).attr("y", 0).attr("width", W).attr("height", H).attr("href", c.toDataURL("image/png"));
+}
 const idx = f => D.regions.findIndex(r => r.code === f.properties.code);
 const DECALE = {IDF: [0, 2], CVL: [-4, 10], PAC: [6, 4], NOR: [8, 6], HDF: [4, 10], GES: [14, 0], BRE: [10, 2], PDL: [-2, 4]};
 
@@ -249,12 +258,12 @@ function colorer(anime = true) {
 }
 const fnCouleur = dom => v => Number.isFinite(v) ? SPECTRE(Math.max(0, Math.min(1, (v - dom[0]) / (dom[1] - dom[0])))) : "#3a434c";
 function legende(dom) {
-  const titres = {normale: "Conso par rapport à la normale 2013-2021", habitant: "Conso moyenne par habitant", erreur: `Erreur de ${D.modeles[S.m].nom} (MAPE)`};
-  const bas = {normale: "plus faible que d'habitude", habitant: "faible", erreur: "précis"};
-  const haut = {normale: "plus forte que d'habitude", habitant: "forte", erreur: "se trompe"};
+  const titres = {conso: "Conso moyenne de la région", normale: "Conso par rapport à la normale 2013-2021", habitant: "Conso moyenne par habitant", erreur: `Erreur de ${D.modeles[S.m].nom} (MAPE)`};
+  const bas = {conso: "faible", normale: "plus faible que d'habitude", habitant: "faible", erreur: "précis"};
+  const haut = {conso: "élevée", normale: "plus forte que d'habitude", habitant: "forte", erreur: "se trompe"};
   const stops = d3.range(0, 1.001, 0.1).map(t => SPECTRE(t)).join(",");
   const quand = S.heure < 0 ? "" : ` · à ${S.heure} h`;
-  $("legende").innerHTML = `<b>${esc(titres[S.mode])}</b>${esc(quand)}<div class="barre" style="background:linear-gradient(90deg,${stops})"></div><div class="bornes num"><span>${esc(fmtMode(dom[0]))}</span><span>${esc(fmtMode((dom[0] + dom[1]) / 2))}</span><span>${esc(fmtMode(dom[1]))}</span></div><div class="bornes" style="color:var(--mute)"><span>${esc(bas[S.mode])}</span><span>${esc(haut[S.mode])}</span></div>`;
+  $("legende").innerHTML = `<b>${esc(titres[S.mode])}</b>${esc(quand)}<div class="barre" style="background:linear-gradient(90deg,${stops})"></div><div class="bornes num"><span>${esc(fmtMode(dom[0]))}</span><span>${esc(fmtMode((dom[0] + dom[1]) / 2))}</span><span>${esc(fmtMode(dom[1]))}</span></div><div class="bornes"><span>${esc(bas[S.mode])}</span><span>${esc(haut[S.mode])}</span></div>`;
 }
 function bulle(ev, f) {
   const b = $("bulle"), z = idx(f);
@@ -286,7 +295,8 @@ function choisir(z) {
   S.zone = z;
   zoomer(z);
   colorer();
-  majZone(); majGraphes();
+  majZone();
+  if (!document.body.classList.contains("replie")) majGraphes();
 }
 
 // ------------------------------------------------------------------ panneau zone
@@ -310,7 +320,12 @@ function majZone() {
   compte($("k-norm"), n, v => sg(v) + " %");
   $("k-norm").style.color = n > 1 ? "#ff7a6b" : n < -1 ? "#6fd49a" : INK;
   compte($("k-err"), valeur(z, "erreur", h), v => f1(v) + " %");
-  $("k-err-l").textContent = `erreur ${D.modeles[S.m].nom}` + (h < 0 ? "" : ` à ${h} h`);
+  let lab = `erreur ${D.modeles[S.m].nom}` + (h < 0 ? "" : ` à ${h} h`);
+  if (z < 0) {
+    const nat = h < 0 ? met(R.fra.nat[S.m]).mape : (R.fra.natErrN[S.m][h] ? R.fra.natErr[S.m][h] / R.fra.natErrN[S.m][h] * 100 : NaN);
+    lab += ` · national ${f1(nat)}\u00a0%`;
+  }
+  $("k-err-l").textContent = lab;
 }
 
 // ------------------------------------------------------------------ graphiques
@@ -331,7 +346,7 @@ function construireGraphes() {
   $("suiv").addEventListener("click", () => rail.scrollBy({left: pas(), behavior: REDUIT ? "auto" : "smooth"}));
   rail.tabIndex = 0;
   rail.addEventListener("keydown", e => { if (e.key === "ArrowRight") $("suiv").click(); if (e.key === "ArrowLeft") $("prec").click(); });
-  const ro = new ResizeObserver(() => { if (R) majGraphes(); }); ro.observe(rail);
+  const ro = new ResizeObserver(() => { if (R && !document.body.classList.contains("replie")) majGraphes(); }); ro.observe(rail);
 }
 function svgDans(id) {
   const b = $("b-" + id);
@@ -378,11 +393,12 @@ function grSerie() {
 }
 function grHeure() {
   const {s, w, h} = svgDans("heure");
-  const mg = {l: 38, r: 70, t: 8, b: 20};
+  const mg = {l: 38, r: 96, t: 8, b: 20};
   const g = Z(S.zone);
   const series = D.modeles.map((_, m) => d3.range(24).map(hh => g.hErrN[m][hh] ? g.hErr[m][hh] / g.hErrN[m][hh] * 100 : NaN));
-  const vals = series.flat().filter(Number.isFinite);
-  $("s-heure").textContent = "MAPE selon l'heure de Paris, " + (S.zone < 0 ? "France" : D.regions[S.zone].nom);
+  const natH = S.zone < 0 ? d3.range(24).map(hh => g.natErrN[S.m][hh] ? g.natErr[S.m][hh] / g.natErrN[S.m][hh] * 100 : NaN) : [];
+  const vals = series.flat().concat(natH).filter(Number.isFinite);
+  $("s-heure").textContent = "MAPE selon l'heure de Paris, " + (S.zone < 0 ? `France · pointillés : ${D.modeles[S.m].nom} national` : D.regions[S.zone].nom);
   if (!vals.length) return;
   const x = d3.scaleLinear().domain([0, 23]).range([mg.l, w - mg.r]);
   const y = d3.scaleLinear().domain([0, d3.max(vals)]).nice().range([h - mg.b, mg.t]);
@@ -396,27 +412,46 @@ function grHeure() {
     const last = sr.map((v, k) => [k, v]).filter(p => Number.isFinite(p[1])).pop();
     if (last) etiq.push({m, x: x(last[0]) + 6, y: y(last[1]) + 4});
   });
+  if (S.zone < 0) {
+    const nat = d3.range(24).map(hh => g.natErrN[S.m][hh] ? g.natErr[S.m][hh] / g.natErrN[S.m][hh] * 100 : NaN);
+    trace(s.append("path").datum(nat).attr("fill", "none").attr("stroke", NAT).attr("stroke-width", 1.6).attr("stroke-dasharray", "4 3").attr("d", ligne));
+    const last = nat.map((v, k) => [k, v]).filter(p => Number.isFinite(p[1])).pop();
+    if (last) etiq.push({m: -1, x: x(last[0]) + 6, y: y(last[1]) + 4});
+  }
   etiq.sort((a, b) => a.y - b.y);
   for (let k = 1; k < etiq.length; k++) etiq[k].y = Math.max(etiq[k].y, etiq[k - 1].y + 14);
-  etiq.forEach(e => s.append("text").attr("x", e.x).attr("y", e.y).attr("fill", COUL_M[e.m]).attr("font-weight", 600).text(D.modeles[e.m].nom));
+  etiq.forEach(e => s.append("text").attr("x", e.x).attr("y", e.y).attr("fill", e.m < 0 ? NAT : COUL_M[e.m]).attr("font-weight", 600).text(e.m < 0 ? D.modeles[S.m].nom + " nat." : D.modeles[e.m].nom));
 }
 function grModeles() {
-  const g = Z(S.zone);
-  const ms = D.modeles.map((_, i) => met(g.m[i]));
-  const best = (k, f) => { const v = ms.map(x => f ? f(x[k]) : x[k]); const t = k === "r2" ? Math.max(...v) : Math.min(...v); return v.map(x => x === t); };
+  const fr0 = S.zone < 0, g = Z(S.zone);
+  // en France : chaque modèle en régional (somme des 12) et en national ; en région : régional seul
+  const lignes = D.modeles.flatMap((m, i) => fr0
+    ? [{i, nom: m.nom, archi: "régional", s: met(g.m[i])}, {i, nom: m.nom, archi: "national", s: met(g.nat[i])}]
+    : [{i, nom: m.nom, archi: "", s: met(g.m[i])}]);
+  const best = (k, f) => { const v = lignes.map(x => f ? f(x.s[k]) : x.s[k]); const t = k === "r2" ? Math.max(...v) : Math.min(...v); return v.map(x => x === t); };
   const b = {mae: best("mae"), rmse: best("rmse"), mape: best("mape"), biais: best("biaisPct", Math.abs), r2: best("r2")};
-  $("s-modeles").textContent = `${S.zone < 0 ? "France, somme des 12 régions" : D.regions[S.zone].nom} · ${f0(ms[0].n)} heures notées (en vert : le meilleur)`;
+  $("s-modeles").textContent = `${fr0 ? "France" : D.regions[S.zone].nom} · ${f0(lignes[0].s.n)} heures notées · en vert : le meilleur`;
   $("b-modeles").innerHTML = `<table class="met"><thead><tr><th>Modèle</th><th>MAE</th><th>RMSE</th><th>MAPE</th><th>Biais</th><th>R²</th></tr></thead><tbody>` +
-    D.modeles.map((m, i) => `<tr><td><span class="pastille" style="background:${COUL_M[i]}"></span> ${esc(m.nom)}</td><td class="num ${b.mae[i] ? "best" : ""}">${f0(ms[i].mae)}</td><td class="num ${b.rmse[i] ? "best" : ""}">${f0(ms[i].rmse)}</td><td class="num ${b.mape[i] ? "best" : ""}">${f2(ms[i].mape)} %</td><td class="num ${b.biais[i] ? "best" : ""}">${sg(ms[i].biaisPct)} %</td><td class="num ${b.r2[i] ? "best" : ""}">${f2(ms[i].r2)}</td></tr>`).join("") +
-    `</tbody></table><div class="cle" style="margin-top:8px">MAE et RMSE en MW · MAPE : erreur moyenne en % · biais : moyenne de prévu − réel</div>`;
+    lignes.map((l, k) => `<tr class="${l.archi === "national" ? "nat" : ""}"><td><span class="pastille" style="background:${COUL_M[l.i]}"></span> ${esc(l.nom)}${l.archi ? ` <span class="archi">${l.archi}</span>` : ""}</td><td class="num ${b.mae[k] ? "best" : ""}">${f0(l.s.mae)}</td><td class="num ${b.rmse[k] ? "best" : ""}">${f0(l.s.rmse)}</td><td class="num ${b.mape[k] ? "best" : ""}">${f2(l.s.mape)} %</td><td class="num ${b.biais[k] ? "best" : ""}">${sg(l.s.biaisPct)} %</td><td class="num ${b.r2[k] ? "best" : ""}">${f2(l.s.r2)}</td></tr>`).join("") +
+    `</tbody></table><div class="cle" style="margin-top:8px">${fr0 ? "Régional : 12 prévisions additionnées · national : un modèle sur la météo France · " : "Le modèle national ne prévoit que la France · "}MAE et RMSE en MW · biais : prévu − réel</div>`;
 }
+const METRIQUES = [
+  {id: "mae", nom: "MAE", f: s => s.mae, fmt: v => f0(v) + " MW"},
+  {id: "rmse", nom: "RMSE", f: s => s.rmse, fmt: v => f0(v) + " MW"},
+  {id: "mape", nom: "MAPE", f: s => s.mape, fmt: v => f2(v) + " %"},
+  {id: "biais", nom: "Biais", f: s => Math.abs(s.biaisPct), fmt: (v, s) => sg(s.biaisPct) + " %"},
+];
+let duelM = "mae";
 function grDuel() {
-  const rows = D.modeles.map((m, i) => ({m, i, nat: met(R.fra.nat[i]).mae, reg: met(R.fra.m[i]).mae}));
-  const max = Math.max(1, ...rows.flatMap(r => [r.nat, r.reg]).filter(Number.isFinite));
-  $("s-duel").textContent = "Erreur moyenne sur la France (MW) · à droite : de combien l'erreur baisse en prévoyant région par région";
-  const html = `<div class="cle"><span style="color:${NAT}">■ national</span><span style="color:${INK}">■ régional (12 prévisions additionnées)</span></div><div class="duel">` +
-    rows.map(r => { const g = (1 - r.reg / r.nat) * 100; return `<div class="l"><div><span class="pastille" style="background:${COUL_M[r.i]}"></span> ${esc(r.m.nom)}</div><div class="bs"><div class="b num" data-w="${r.nat / max * 100}" style="width:0;background:${NAT}">${f0(r.nat)}</div><div class="b num" data-w="${r.reg / max * 100}" style="width:0;background:${INK}">${f0(r.reg)}</div></div><div class="g num" style="color:${g > 0 ? "#6fd49a" : "#ff7a6b"}">${g > 0 ? "−" : "+"}${f0(Math.abs(g))} %</div></div>`; }).join("") + "</div>";
+  const M = METRIQUES.find(x => x.id === duelM);
+  const rows = D.modeles.map((m, i) => { const sn = met(R.fra.nat[i]), sr = met(R.fra.m[i]); return {m, i, sn, sr, nat: M.f(sn), reg: M.f(sr)}; });
+  const max = Math.max(1e-9, ...rows.flatMap(r => [r.nat, r.reg]).filter(Number.isFinite));
+  $("s-duel").textContent = `France, mêmes heures · à droite : de combien ${duelM === "biais" ? "le biais" : "l'erreur"} baisse en prévoyant région par région`;
+  const choix = `<div class="seg mini" role="radiogroup" aria-label="Mesure">${METRIQUES.map(x => `<input type="radio" name="duel-m" id="duel-${x.id}" value="${x.id}" ${x.id === duelM ? "checked" : ""}><label for="duel-${x.id}">${x.nom}</label>`).join("")}</div>`;
+  const html = choix + `<div class="cle"><span style="color:${NAT}">■ national</span><span style="color:${INK}">■ régional (12 prévisions additionnées)</span></div><div class="duel">` +
+    rows.map(r => { const g = (1 - r.reg / r.nat) * 100; return `<div class="l"><div><span class="pastille" style="background:${COUL_M[r.i]}"></span> ${esc(r.m.nom)}</div><div class="bs"><div class="b num" data-w="${r.nat / max * 100}" style="width:0;background:${NAT}">${esc(M.fmt(r.nat, r.sn))}</div><div class="b num" data-w="${r.reg / max * 100}" style="width:0;background:${INK}">${esc(M.fmt(r.reg, r.sr))}</div></div><div class="g num" style="color:${g > 0 ? "#6fd49a" : "#ff7a6b"}">${Number.isFinite(g) ? (g > 0 ? "−" : "+") + f0(Math.abs(g)) + " %" : "–"}</div></div>`; }).join("") + "</div>";
   $("b-duel").innerHTML = html;
+  $("b-duel").querySelectorAll("input[name=duel-m]").forEach(e => e.addEventListener("change", () => { duelM = e.value; grDuel(); }));
   requestAnimationFrame(() => $("b-duel").querySelectorAll("[data-w]").forEach(e => { e.style.width = e.dataset.w + "%"; }));
 }
 function grClassement() {
@@ -424,7 +459,7 @@ function grClassement() {
   const dom = domaine(), couleur = fnCouleur(dom);
   const mx = Math.max(...v.map(d => Math.abs(d.v)), 1e-9);
   const plage = S.mode === "normale" ? mx : (dom[1] || 1);
-  $("s-classement").textContent = ({normale: "Écart à la normale", habitant: "Conso par habitant", erreur: `Erreur de ${D.modeles[S.m].nom}`})[S.mode] + (S.heure < 0 ? "" : ` à ${S.heure} h`) + " · cliquer pour zoomer";
+  $("s-classement").textContent = ({conso: "Conso moyenne", normale: "Écart à la normale", habitant: "Conso par habitant", erreur: `Erreur de ${D.modeles[S.m].nom}`})[S.mode] + (S.heure < 0 ? "" : ` à ${S.heure} h`) + " · cliquer pour zoomer";
   $("b-classement").innerHTML = v.map(d => `<div class="rang" data-z="${d.z}" role="button" tabindex="0"><span>${esc(D.regions[d.z].etiq)}</span><span><div class="b" data-w="${Math.abs(d.v) / plage * 100}" style="width:0;background:${couleur(d.v)}"></div></span><span class="x num">${esc(fmtMode(d.v))}</span></div>`).join("");
   $("b-classement").querySelectorAll(".rang").forEach(e => {
     const go = () => choisir(+e.dataset.z);
@@ -507,10 +542,14 @@ function construireReglages() {
   d0.addEventListener("change", dates); d1.addEventListener("change", dates);
   $("retour").addEventListener("click", () => choisir(-1));
   addEventListener("keydown", e => { if (e.key === "Escape" && S.zone >= 0) choisir(-1); });
-  $("ouvrir-reglages").addEventListener("click", () => { const o = document.body.classList.toggle("reglages-ouverts"); $("ouvrir-reglages").setAttribute("aria-expanded", String(o)); });
+  const filtres = (ouvrir) => { $("reglages").hidden = !ouvrir; $("ouvrir-filtres").setAttribute("aria-expanded", String(ouvrir)); };
+  $("ouvrir-filtres").addEventListener("click", ev => { ev.stopPropagation(); filtres($("reglages").hidden); });
+  document.addEventListener("click", ev => { if (!$("reglages").hidden && !$("reglages").contains(ev.target)) filtres(false); });
+  addEventListener("keydown", e => { if (e.key === "Escape") filtres(false); });
   $("replier").addEventListener("click", () => {
     const r = document.body.classList.toggle("replie");
-    $("replier").textContent = r ? "Afficher les graphiques" : "Masquer les graphiques";
+    $("replier").textContent = r ? "Analyses" : "Fermer les analyses";
+    if (!r) majGraphes();
     $("replier").setAttribute("aria-expanded", String(!r));
     setTimeout(placerAnime, 20);
   });
@@ -530,7 +569,8 @@ function poserHeure(h) {
   S.heure = h;
   $("heure").value = h;
   $("heure-lab").textContent = h < 0 ? "Toute la journée" : `Journée type · ${String(h).padStart(2, "0")} h`;
-  colorer(); majZone(); grClassement(); grHeure();
+  colorer(); majZone();
+  if (!document.body.classList.contains("replie")) { grClassement(); grHeure(); }
 }
 let lecture = null;
 function jouer() {
@@ -546,7 +586,14 @@ function arreter() {
 }
 function toutMaj(recalcul) {
   if (recalcul) calculer();
-  colorer(); majZone(); majGraphes();
+  colorer(); majZone(); resumeFiltres();
+  if (!document.body.classList.contains("replie")) majGraphes();
+}
+function resumeFiltres() {
+  const p = PRESETS.find(x => x.d[0] === S.d0 && x.d[1] === S.d1);
+  const per = p ? p.nom : `${fDate(S.d0)} → ${fDate(S.d1)}`;
+  const jr = {tous: "", ouvres: " · ouvrés", repos: " · repos"}[S.jours];
+  $("filtres-resume").textContent = `${D.modeles[S.m].nom} · ${per}${jr}`;
 }
 
 // ------------------------------------------------------------------ démarrage
@@ -562,7 +609,7 @@ async function demarrer() {
   calculer();
   construireCarte();
   construireGraphes();
-  majZone(); majGraphes();
+  majZone(); resumeFiltres();
   if (D.rapide) $("zone-sous").title = "Résultats d'un essai rapide : à remplacer par le calcul complet";
   const c = $("chargement"); c.style.opacity = 0; setTimeout(() => c.remove(), 650);
 }
