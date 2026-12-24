@@ -37,6 +37,9 @@ PEU_UTILES = ["fin_annee", "vacances_zone_a", "vacances_zone_b",
 # 24/11/2026 ont été faits avec l'ancien PARAMS (3000 arbres, pas 0,03,
 # 63 feuilles, 50 lignes, colsample 0,8) ; depuis, PARAMS = combo_400_lr005,
 # donc "reference" désigne ce nouveau réglage.
+# pont, veille_ferie, lendemain_ferie : dans la référence depuis le 06/12/2026
+# (32 variables, calculées par preparer). Les essais « pont* » plus bas sont
+# donc identiques à la référence ; gardés pour l'historique.
 ESSAIS = {
     "reference": {},
     "lag336": {"ajout": ["lag_336h"]},
@@ -82,6 +85,18 @@ ESSAIS = {
     "v2_linear10": {"params": {"linear_tree": True, "linear_lambda": 10.0}},
     "v2_linear100": {"params": {"linear_tree": True, "linear_lambda": 100.0}},
     "v2_linear1000": {"params": {"linear_tree": True, "linear_lambda": 1000.0}},
+    # 29/11/2026 : ponts surestimés de 2,5 GW en 2024 (analyse_erreurs_lightgbm.py).
+    "pont": {"ajout": ["pont"]},
+    "pont_veille_lendemain": {"ajout": ["pont", "veille_ferie", "lendemain_ferie"]},
+    # Même chose avec d'autres graines, pour séparer l'effet du hasard.
+    "reference_g1": {"params": {"random_state": 1}},
+    "reference_g2": {"params": {"random_state": 2}},
+    "pont_g1": {"ajout": ["pont"], "params": {"random_state": 1}},
+    "pont_g2": {"ajout": ["pont"], "params": {"random_state": 2}},
+    "pvl_g1": {"ajout": ["pont", "veille_ferie", "lendemain_ferie"],
+               "params": {"random_state": 1}},
+    "pvl_g2": {"ajout": ["pont", "veille_ferie", "lendemain_ferie"],
+               "params": {"random_state": 2}},
 }
 
 
@@ -150,11 +165,17 @@ def lancer(nom, df, features, cat):
         ligne["mae_juil_aout"] = float(err[np.isin(mois, [7, 8])].mean())
         ligne["mae_hiver"] = float(err[np.isin(mois, [12, 1, 2])].mean())
         ligne["mae_pics75"] = float(err[v[base.TARGET_COL] > 75000].mean())
+        ponts = v["pont"] == 1
+        ligne["mae_ponts"] = float(err[ponts].mean())
+        ligne["biais_ponts"] = float((p - v[base.TARGET_COL])[ponts].mean())
+        ligne["heures_ponts"] = int(ponts.sum())
         lignes.append(ligne)
         print(f"  {nom:16s} {annee_val}  MAE {s['mae']:5.0f}  RMSE "
               f"{s['rmse']:5.0f}  MAPE {s['mape']:.2f} %  biais "
               f"{s['biais']:+5.0f}  arbres {model.best_iteration_}"
-              f"/{params['n_estimators']}  ({ligne['minutes']} min)",
+              f"/{params['n_estimators']}  ponts MAE {ligne['mae_ponts']:.0f}"
+              f" biais {ligne['biais_ponts']:+.0f} ({ligne['heures_ponts']} h)"
+              f"  ({ligne['minutes']} min)",
               flush=True)
     res = pd.DataFrame(lignes)
     m = res[["mae", "rmse", "mape", "biais"]].mean()

@@ -510,3 +510,1014 @@
 **Chiffres :** aucun.
 
 **Suite :** rien.
+
+## 2026-11-29 : plan de la semaine (sélection des variables, RFE, analyse des erreurs)
+
+**Objectif :** faire pour LightGBM ce qui est prévu à la diapo « La semaine prochaine », plus les deux méthodes de sélection d'Amine.
+
+**Ce qui a été fait :** plan décidé.
+1. **Sélection par SHAP (comme Amine)** : garder les variables qui portent 80, 85, 90 ou 95 % de l'importance SHAP. Différence avec Amine : l'importance est calculée, pour chaque pli de la validation glissante, sur l'année qui précède l'année validée. L'année validée ne sert donc jamais au choix.
+2. **Élimination pas à pas (RFE)** : retirer une à une la variable la moins importante (SHAP), de 29 à 1. Validation interne sur 2022 et 2023 ; on garde le nombre de variables qui minimise la RMSE moyenne, puis on évalue sur 2024 (météo mesurée et prévue).
+3. **Graphes d'erreur** sur 2024 avec la météo prévue la veille : distribution, carte heure × mois, erreur selon la température, le niveau de conso et le type de jour (férié, pont, vacances), erreur jour par jour.
+4. **Biais de 2022 et été** : biais par mois pour chaque année validée.
+5. **Entraînement sur la météo prévue** : en attente de TIGGE (Hugo).
+
+**Résultat :** à venir.
+
+**Chiffres :** aucun.
+
+**Suite :** lancer les scripts `selection_variables_lightgbm.py` et `analyse_erreurs_lightgbm.py`.
+
+## 2026-11-29 : sélection des variables (SHAP, RFE) et analyse des erreurs de LightGBM
+
+**Objectif :** tester pour LightGBM les deux méthodes de sélection d'Amine (garder les variables qui portent 80 à 95 % de l'importance SHAP, et l'élimination pas à pas), et voir précisément où le modèle se trompe.
+
+**Ce qui a été fait :**
+- `selection_variables_lightgbm.py` (nouveau), méthode `shap` : pour chaque pli, importance SHAP du « jumeau » (sans arbres linéaires) calculée sur l'année qui précède l'année validée. Ensembles SHAP-80 / 85 / 90 / 95 entraînés avec le vrai réglage. 2024 est aussi évaluée en météo prévue. Sortie : `resultats/selection_shap.csv`.
+- Même script, méthode `rfe` : de 29 à 1 variable, retrait à chaque tour de la moins importante (SHAP moyen sur 2022 et 2023) ; RMSE interne = moyenne 2022 et 2023 ; nombre retenu p* évalué sur 2024. Sorties : `resultats/selection_rfe.csv`, `figures/lightgbm_11_rfe.png`.
+- `analyse_erreurs_lightgbm.py` (nouveau) : modèle officiel, 2024 en météo prévue, mêmes 8 286 heures que RTE. Figures `lightgbm_07` (distribution), `08` (carte heure × mois), `09` (température, niveau de conso, type de jour), `10` (erreur jour par jour), `12` (biais par mois des années validées 2022-2024).
+
+**Résultat :** Ne marche pas pour la sélection : garder les 29 variables reste le meilleur réglage, avec les deux méthodes. L'analyse des erreurs montre trois points faibles nets : les ponts, les pics de froid au-dessus de 75 GW, et l'automne 2022.
+- **SHAP :** calculée avant 2022, l'importance de `evt_energie` est presque nulle (la crise n'a pas encore eu lieu). Les petits ensembles la retirent, et le biais de 2023 monte à environ +1 300 MW. En 2024, SHAP-90 (11 variables) fait +14 % de RMSE en météo prévue (Amine trouvait +9 % pour XGBoost).
+- **RFE :** en interne (2022-2023), p* = 19 variables, à peine mieux que 29 (1 501 contre 1 537 MW). Sur 2024, ces 19 variables font moins bien que les 29. Les variables retirées (`fin_annee`, `periode_noel`, vacances par zone, `mois`, `nom_ferie`…) n'aidaient pas en 2022-2023 mais aident en 2024.
+- **Ponts :** les 2 ponts de 2024 (48 heures) sont surestimés de 2,5 GW en moyenne ; le modèle les traite comme des jours ouvrés. Le pire jour de l'année est le 10 mai (pont de l'Ascension) : +3,2 GW.
+- **Pics :** au-dessus de 75 GW, sous-estimation de 1,25 GW (10 heures seulement).
+- **Heures :** pires cases janvier 7 h et 18 h, avril et novembre 13 h.
+- **2022 :** biais qui grandit d'août (+770 MW) à décembre (+3 700 MW). C'est la baisse de la conso de l'automne 2022 (crise de l'énergie, sobriété). Un modèle entraîné jusqu'en 2021 n'a jamais vu `evt_energie` = 1 et ne peut pas en apprendre l'effet. Aucun réglage ne corrige cela.
+- **Été :** en 2024, l'été n'est pas moins bien prévu en MW (MAE 569 contre 780 le reste de l'année, météo mesurée). En 2023, l'été est sous-estimé (biais −580 à −670 MW en juin-juillet).
+
+**Chiffres :**
+- Sélection par SHAP, RMSE en MW (2022 / 2023 / 2024 mesurée / 2024 prévue) :
+  - toutes (29) : 1 860 / 1 097 / 930 / 997 ;
+  - SHAP-80 : 1 706 / 2 325 / 1 655 / 1 625 ;
+  - SHAP-85 : 1 789 / 1 878 / 1 303 / 1 294 ;
+  - SHAP-90 : 1 889 / 2 097 / 1 097 / 1 139 ;
+  - SHAP-95 : 1 975 / 2 187 / 1 057 / 1 089.
+- RFE sur 2024 (RMSE mesurée / prévue ; MAPE prévue) : 29 variables 930 / 997 (1,55 %) ; 19 variables 1 013 / 1 074 (1,60 %) ; 17 variables 1 003 / 1 073 (1,62 %).
+- Erreurs 2024 en météo prévue :
+  - MAE 761 MW, biais −171 MW (RTE : 1 382 et −1 109) ;
+  - 90 % des heures entre −1,7 et +1,5 GW (RTE : −3,2 à +1,0) ;
+  - part des heures à moins de 1 GW d'erreur : 72 % (RTE 41 %) ; à moins de 2 GW : 95 % (RTE 76 %).
+- MAE par type de jour (MW) : ouvré 696, vacances 802, week-end 760, Noël 1 165, férié 816 (biais −409), pont 2 530 (biais +2 530).
+- Pires jours (erreur moyenne du jour) : 10/05 +3 222 MW ; 28/03 −2 556 ; 23/02 −2 253 ; 13/08 +2 032 ; 23/01 +2 013 ; 25/11 +1 972.
+- Limite : la météo prévue manque du 1er au 19 janvier 2024, donc la vague de froid du 8 au 15 janvier n'est pas dans ces chiffres.
+
+**Suite :**
+- Garder les 29 variables ; ne pas reprendre SHAP-90 pour LightGBM.
+- Ajouter une variable « pont » (jour ouvré coincé entre un férié et un week-end), calculable à l'avance, puis la tester sur les 3 années.
+- Regarder 28/03 et 23/02 (sous-estimés aussi par RTE) et 13/08.
+- 2022 : à présenter comme une limite (changement de régime non appris), pas comme un défaut de réglage.
+- Entraînement sur la météo prévue : en attente de TIGGE.
+
+## 2026-11-29 : bilan de la sélection des variables et lecture des graphes d'erreur (07 et 10)
+
+**Objectif :** décider si réduire le nombre de variables vaut le coût en erreur, et lire les figures `lightgbm_07_distribution_erreurs.png` et `lightgbm_10_erreur_par_jour.png`.
+
+**Ce qui a été fait :** lecture de `resultats/selection_shap.csv`, `resultats/selection_rfe.csv` et des deux figures. Pas de nouveau calcul.
+
+**Résultat :**
+- **Sélection : pas rentable, on garde les 29 variables.**
+  - Avec 15 variables (SHAP-95), l'erreur augmente de 9 % en 2024 (météo prévue). Amine trouvait aussi environ +9 % avec XGBoost, donc la sélection ne marche pour aucun des deux modèles.
+  - Le +9 % est le cas favorable : sur 2023, SHAP-95 double la RMSE, parce que l'importance calculée sur 2022 a fait retirer `evt_energie` (biais d'environ +1 350 MW). La méthode est instable.
+  - Les variables retirées ne coûtent rien (calendrier ou météo déjà dans la base, connues à l'avance), et le temps d'entraînement ne change presque pas. Le seul gain serait la lisibilité, faible puisqu'on explique déjà le modèle par familles.
+  - Le boosting ignore déjà de lui-même les variables inutiles. Une sélection risque surtout de retirer des variables qui servent rarement mais beaucoup (Noël, fin d'année, `evt_energie`).
+- **Distribution des erreurs (figure 07) :**
+  - Les erreurs de LightGBM ont une forme en cloche presque centrée sur 0 (biais −0,17 GW), plus étroite que celle de RTE.
+  - RTE est décalé vers la sous-estimation (biais −1,1 GW) et a une longue queue à gauche (jusqu'à −6 GW).
+  - LightGBM a une petite queue à droite (surestimations jusqu'à +3 GW, une heure à +5 GW). Ce sont surtout les ponts.
+- **Erreur jour par jour (figure 10) :**
+  - L'erreur de LightGBM est le plus souvent entre −1 et +1 GW. Celle de RTE est presque toujours négative, autour de −1 à −2 GW.
+  - Les erreurs viennent par périodes de plusieurs jours de même signe : surestimation fin janvier, autour du 13 août (creux du 15 août) et fin novembre à décembre ; sous-estimation de fin février à avril et en septembre.
+  - Il y a un pic isolé au 10 mai (pont de l'Ascension, +3,2 GW). Ce jour-là, RTE se trompe aussi fortement, mais dans l'autre sens (environ −5 GW).
+  - Les 23/02, 27-28/03 sont sous-estimés par les deux modèles, ce qui fait penser à un effet que ni la météo ni le calendrier n'expliquent.
+
+**Chiffres :**
+- RMSE 2024 en météo prévue (MW) : 29 variables 997, 15 variables (SHAP-95) 1 089 (+9 %). MAE 761 contre 806. MAPE 1,55 % contre 1,63 %.
+- RMSE 2023 : 29 variables 1 097, SHAP-95 2 187.
+- Distribution 2024 : 90 % des heures entre −1,7 et +1,5 GW (RTE : −3,2 à +1,0). Part des heures avec moins de 1 GW d'erreur : 72 % (RTE 41 %). Moins de 2 GW : 95 % (RTE 76 %).
+
+**Suite :**
+- Dans les slides : « la sélection ne marche pas (+9 %, instable) », avec la figure 07 (cloche resserrée et centrée) et la figure 10 (périodes de même signe, pont du 10 mai).
+- Variable « pont » à tester sur les 3 années.
+
+## 2026-11-29 : variable « pont » et instabilité du pli 2023
+
+**Objectif :** corriger la surestimation des ponts (+2,5 GW en 2024) avec une variable connue à l'avance. Noter aussi la nouvelle de TIGGE.
+
+**Ce qui a été fait :**
+- `experiences_lightgbm.py` : trois variables ajoutées dans `variables_en_plus`, toutes connues des mois à l'avance (règle des 48 h respectée) :
+  - `pont` : jour ouvré non férié coincé entre un férié et un week-end ;
+  - `veille_ferie` ;
+  - `lendemain_ferie`.
+- Erreur et biais sur les heures de pont ajoutés aux résultats (colonnes `mae_ponts`, `biais_ponts`, `heures_ponts`). Le fichier `resultats/experiences_lightgbm.csv` a été réparé : les anciennes lignes ont ces colonnes vides.
+- 46 jours de pont repérés de 2012 à 2025, dont 2 à 7 par an. En 2024 : le 10 mai et le 16 août.
+- Essais `pont` et `pont_veille_lendemain`, chacun avec 3 graines (42, 1, 2), ainsi que la référence.
+- TIGGE : d'après Hugo, la météo prévue pourrait être disponible de 2020 à 2024, et pas sur 2014-2025.
+
+**Résultat :** Marche pour les ponts : leur erreur est divisée par 2 à 4, sur chaque année et pour chaque graine (sauf 2 graines du pli 2023, voir plus bas). Sur l'ensemble des heures, aucun gain net : la différence reste dans le bruit des graines. Constat important : le pli 2023 est instable. Selon la graine, l'arrêt anticipé s'arrête entre 50 et 1 231 arbres, et la MAE de la référence varie de 841 à 1 085 MW. Les décisions prises sur une seule graine (graine 42) pour 2023 sont donc moins solides qu'on le pensait.
+
+**Chiffres :** MAE en MW, moyenne des 3 graines (2022 / 2023 / 2024) :
+- référence : 1 391 / 989 / 736. Ponts : 3 851 / 2 898 / 2 497.
+- `pont` : 1 397 / 1 545 / 737. Ponts : 1 583 / 3 171 / 1 065. En 2023, deux graines s'arrêtent à 50 arbres (MAE 1 866 et 1 874).
+- `pont_veille_lendemain` : 1 384 / 1 028 / 722. Ponts : 1 595 / 711 / 1 014.
+- Écarts dus à la graine seule, pour la référence : 2023 de 841 à 1 085 ; 2024 de 723 à 759.
+
+**Suite :**
+- Proposer `pont_veille_lendemain` dans `train_lightgbm.py` : erreur des ponts divisée par 2,5 à 4, et MAE 2024 inchangée ou un peu meilleure (722 contre 736 MW en moyenne sur 3 graines).
+- Rendre le pli 2023 plus stable avant les prochains choix : patience de l'arrêt anticipé plus longue (300 arbres au lieu de 100), ou moyenne sur 3 graines pour chaque essai.
+- TIGGE sur 2020-2024 seulement : entraîner sur la météo mesurée jusqu'en 2019, puis sur la météo prévue de 2020 à 2023, et valider sur 2024 prévue. À comparer avec l'entraînement actuel (tout en mesurée).
+
+## 2026-11-30 : pont, veille et lendemain de férié intégrés au modèle officiel
+
+**Objectif :** mettre dans `train_lightgbm.py` les trois variables testées le 29/11.
+
+**Ce qui a été fait :**
+- Nouvelle fonction `ponts_et_feries` dans `train_lightgbm.py`, appelée par `preparer`. Elle ajoute `pont`, `veille_ferie` et `lendemain_ferie` (0/1, en heure de Paris), ce qui fait passer le modèle à 32 variables. Les autres scripts (`evaluer_meteo_prevue.py`, `experiences_lightgbm.py`, `selection_variables_lightgbm.py`, `analyse_erreurs_lightgbm.py`) les reçoivent par `preparer`.
+- `experiences_lightgbm.py` : ces variables ne sont plus calculées dans `variables_en_plus`. L'essai `reference` les contient désormais.
+- Relance de `train_lightgbm.py` (figures 01 à 06 régénérées) et de `evaluer_meteo_prevue.py`.
+
+**Résultat :** Marche : le modèle est meilleur sur 2024, en météo mesurée comme en météo prévue.
+
+**Chiffres :** validation 2024, avant → après.
+- Modèle officiel, météo mesurée (8 783 h) : MAE 727 → 713 MW, RMSE 948 → 921, MAPE 1,45 → 1,42 %, biais −182 → −200 ; arrêt à 2 023 arbres (avant 1 832).
+- Météo prévue (8 286 h) : MAE 761 → 744 MW, RMSE 997 → 972, MAPE 1,55 → 1,51 %, biais −171 → −187. RTE J-1 : 1 382 / 1 703 / 2,84 %.
+- Importance SHAP de `pont` : 0,17 % (peu d'heures concernées, mais une grosse erreur évitée sur ces heures).
+
+**Suite :**
+- Mettre à jour la présentation : 32 variables, nouveaux scores LightGBM.
+- Dire à Amine et Maxime que la variable pont aide, pour qu'ils la testent sur XGBoost et CatBoost (même jeu de variables pour les trois modèles).
+- Stabiliser le pli 2023 (patience plus longue ou 3 graines).
+
+## 2026-11-30 : variable pont retirée du modèle officiel, reportée à la semaine prochaine
+
+**Objectif :** garder pour la présentation du 1er décembre le modèle déjà présenté (29 variables), et repousser le pont à la semaine prochaine.
+
+**Ce qui a été fait :**
+- `train_lightgbm.py` : `preparer` n'appelle plus `ponts_et_feries`. La fonction reste dans le fichier.
+- `experiences_lightgbm.py` : les trois variables sont de nouveau calculées dans `variables_en_plus` (essais `pont` et `pont_veille_lendemain`). La référence revient à 29 variables.
+- `train_lightgbm.py` relancé : figures 01 à 06 régénérées avec 29 variables.
+
+**Résultat :** Marche : on retrouve exactement les chiffres d'avant, avec 29 variables.
+
+**Chiffres :** validation 2024, météo mesurée : MAE 727 MW, RMSE 948 MW, MAPE 1,45 %, biais −182 MW, arrêt à 1 832 arbres. Météo prévue : 761 / 997 / 1,55 % (inchangé).
+
+**Suite (semaine prochaine) :**
+- Intégrer `pont`, `veille_ferie` et `lendemain_ferie` (ajout d'une ligne dans `preparer`). Gain mesuré le 30/11 : MAE 2024 en météo prévue 761 → 744 MW ; erreur des ponts divisée par 2,5 à 4.
+- Le proposer à Amine et Maxime pour XGBoost et CatBoost.
+- Stabiliser le pli 2023 (patience 300 ou 3 graines).
+- Entraînement sur la météo prévue avec TIGGE 2020-2024, si Hugo l'obtient.
+
+## 2026-11-30 : diapos de la séance du 1er décembre
+
+**Objectif** : présenter la sélection des variables et l'analyse des erreurs de LightGBM.
+
+**Ce qui a été fait** : nouvelle présentation `Présentation/selection_erreurs_lightgbm/selection_erreurs_lightgbm.tex` (10 diapos, même style que celle du 26/11) : méthode SHAP-80 à 95, tableau des résultats, RFE (figure 11), distribution des erreurs (07), carte heure × mois (08), situations (09), erreur jour par jour (10), biais par année (12), bilan et semaine prochaine.
+
+**Résultat** : PDF compilé, sans débordement. La variable pont est présentée comme testée et prévue pour la semaine prochaine, pas comme intégrée.
+
+**Chiffres** : ceux des entrées du 29 et du 30/11 (SHAP-90 +14 % sur 2024 prévue, RFE p* = 19, MAE 2024 prévue 761 MW contre 1 382 pour RTE, ponts +2,5 GW).
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-11-30 : diapos du 1er décembre raccourcies
+
+**Objectif** : alléger la présentation.
+
+**Ce qui a été fait** : passage de 10 à 5 diapos : titre, SHAP, RFE, distribution des erreurs (figure 07), carte heure × mois (figure 08). Retirés : biais 2022, situations, erreur jour par jour, bilan.
+
+**Résultat** : on garde les 29 variables. SHAP-95 (15 variables) a été discuté et écarté.
+
+**Chiffres** : SHAP-95 sur 2024 prévue : MAE 806 contre 761 MW, RMSE 1 089 contre 997 MW. Sur 2023 : RMSE 2 187 contre 1 097 MW. Les variables retirées sont surtout du calendrier (fériés, vacances, Noël), donc gratuites à calculer.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : diapos d'équipe (difficultés, semaine prochaine, planning)
+
+**Objectif** : ajouter le point d'équipe à la présentation, à partir des diapos de Hugo, Maxime, Amine et Yassine.
+
+**Ce qui a été fait** : trois diapos ajoutées à la fin de `selection_erreurs_lightgbm.tex` : difficultés par personne, tâches de la semaine prochaine, Gantt mis à jour au 1er décembre.
+
+**Résultat** : la semaine prochaine, tout le monde fait la distribution des erreurs de son modèle (comme LightGBM). Dans le Gantt, la sélection et Pearson passent en terminé ; la météo prévue ECMWF 2022-24, la distribution des erreurs, la variable pont et l'AR 48 h passent en cours.
+
+**Chiffres** : ECMWF 5 mois sur 36 reçus au 30/11 ; incertitude CatBoost 79,8 % en 2025 (ponts 24 %) ; AR 48 h MAE 1 405 contre 1 254 pour XGBoost.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : diapos de l'équipe ajoutées
+
+**Objectif** : réunir les diapos de chacun dans la présentation du 1er décembre.
+
+**Ce qui a été fait** : diapos de Hugo (2), Maxime (2) et Yassine (1) insérées telles quelles depuis leurs PDF (`Présentation/selection_erreurs_lightgbm/equipe/`) ; les 3 diapos d'Amine refaites au style commun.
+
+**Résultat** : 17 diapos. Ordre : Hugo (météo prévue), LightGBM, XGBoost, CatBoost, AR 48 h, puis difficultés, semaine prochaine et planning.
+
+**Chiffres** : aucun nouveau.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : présentation mise à jour (schéma, Amine, Yassine)
+
+**Objectif** : intégrer les nouvelles versions des diapos d'Amine et Yassine.
+
+**Ce qui a été fait** : « Momo » remplacé par « Mohamed » dans les diapos ; schéma du projet ajouté après le titre (sources, base Neon, modèles, tableau de bord) ; 4 nouvelles diapos d'Amine refaites au style commun (protocole, huit essais, pondération des années récentes, Optuna) ; nouvelle diapo de Yassine (AR 48 h, p = 336 choisi par l'AIC).
+
+**Résultat** : 19 diapos.
+
+**Chiffres** : aucun nouveau.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : diapos de Hugo remplacées, diapo « qui a fait quoi »
+
+**Objectif** : mettre à jour la partie météo prévue et montrer la charge de chacun.
+
+**Ce qui a été fait** : nouvelle version des 2 diapos de Hugo (avancement au 01/12, un compte ECMWF par membre) ; ligne de Hugo mise à jour dans les difficultés ; diapo « Qui a fait quoi cette semaine » ajoutée avant les difficultés.
+
+**Résultat** : 20 diapos.
+
+**Chiffres** : heures estimées, à corriger par chacun : Hugo 8 h, Amine 10 h, Maxime 9 h, Yassine 7 h, Mohamed 12 h, soit 46 h au total. ECMWF : 2 à 3 jours au lieu de 8 à 10.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : heures de la diapo « qui a fait quoi » divisées par 2
+
+**Objectif** : corriger les heures estimées.
+
+**Ce qui a été fait** : heures divisées par 2 à la demande de Mohamed.
+
+**Résultat** : Hugo 4 h, Amine 5 h, Maxime 4,5 h, Yassine 3,5 h, Mohamed 6 h, soit 23 h au total.
+
+**Chiffres** : voir Résultat.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : présentation dynamique
+
+**Objectif** : faire apparaître le contenu des diapos au fil de la présentation.
+
+**Ce qui a été fait** : apparitions progressives sur les diapos en LaTeX : schéma (sources, base, modèles, météo prévue, tableau de bord, règles), SHAP (une ligne à la fois puis la conclusion), RFE, distribution, carte, biais 2022, les 4 diapos d'Amine, les tableaux d'équipe (une personne à la fois) et le Gantt (un groupe à la fois, puis « aujourd'hui »). Les diapos reprises des PDF (Hugo, Maxime, Yassine) restent fixes. Phrase « Heures estimées, à corriger » retirée.
+
+**Résultat** : 20 diapos, 66 étapes dans le PDF.
+
+**Chiffres** : aucun nouveau.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : diapo RFE retirée, présentation dynamique partout
+
+**Objectif** : retirer la RFE de la présentation et animer toutes les diapos.
+
+**Ce qui a été fait** : diapo RFE supprimée, et RFE retirée du sous-titre, de « Qui a fait quoi », des difficultés et du Gantt. Les diapos reprises des PDF de Hugo, Maxime et Yassine sont maintenant dévoilées par étapes : des caches blancs disparaissent à chaque clic.
+
+**Résultat** : 19 diapos, 74 étapes dans le PDF.
+
+**Chiffres** : aucun nouveau.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : diapo du biais 2022 retirée
+
+**Objectif** : alléger la partie LightGBM.
+
+**Ce qui a été fait** : diapo « Le biais de 2022 : un changement de régime » supprimée. Aucune autre mention dans la présentation.
+
+**Résultat** : 18 diapos, 70 étapes dans le PDF.
+
+**Chiffres** : aucun nouveau.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-01 : titre de la présentation sur tout le projet
+
+**Objectif** : que la page de titre couvre tout le projet, pas seulement LightGBM.
+
+**Ce qui a été fait** : titre « Projet POWER : point d'avancement » ; sous-titre « Météo prévue, sélection des variables, erreurs, incertitude, AR 48 h » ; auteurs : Hugo, Amine, Maxime, Yassine, Mohamed.
+
+**Résultat** : 18 diapos.
+
+**Chiffres** : aucun nouveau.
+
+**Suite** : présenter le 1er décembre.
+
+## 2026-12-06 : variable pont intégrée au modèle officiel
+
+**Objectif :** faire la tâche de la semaine : mettre `pont`, `veille_ferie` et `lendemain_ferie` dans le modèle officiel de LightGBM.
+
+**Ce qui a été fait :**
+- `train_lightgbm.py` : `preparer` appelle de nouveau `ponts_et_feries`. Le modèle passe de 29 à 32 variables. Les autres scripts (`evaluer_meteo_prevue.py`, `experiences_lightgbm.py`, `selection_variables_lightgbm.py`, `analyse_erreurs_lightgbm.py`) les reçoivent par `preparer`.
+- `experiences_lightgbm.py` : les trois variables ne sont plus calculées dans `variables_en_plus`. La référence les contient, donc les essais `pont*` sont maintenant identiques à la référence.
+- Relance de `train_lightgbm.py` (figures 01 à 06 régénérées avec 32 variables) et de `evaluer_meteo_prevue.py`. Référence à 29 variables relancée dans les mêmes conditions, sans écrire de fichier.
+
+**Résultat :** Marche : le modèle est meilleur sur 2024, en météo mesurée comme en météo prévue.
+
+**Chiffres :** validation 2024, 29 → 32 variables.
+- Modèle officiel, météo mesurée (8 783 h) : MAE 727 → 703 MW, RMSE 948 → 921, MAPE 1,45 → 1,40 %, biais −182 → −131 ; arrêt à 1 236 arbres (avant 1 832).
+- Météo prévue (8 286 h) : MAE 761 → 744 MW, RMSE 997 → 978, MAPE 1,55 → 1,51 %, biais −171 → −142. RTE J-1 : 1 382 / 1 703 / 2,84 %.
+- Importance SHAP : `lendemain_ferie` 0,31 %, `pont` 0,17 %, `veille_ferie` 0,14 %.
+- Sur les heures de pont (essais du 29/11, 3 graines) : erreur divisée par 2,5 à 4 sur 2022-2024.
+- Les chiffres en météo mesurée diffèrent un peu de l'essai du 30/11 (713 MW, 2 023 arbres) : l'arrêt anticipé tombe ailleurs. Le gain reste net.
+
+**Suite :**
+- Proposer les trois variables à Amine (XGBoost) et Maxime (CatBoost), avec la fonction `ponts_et_feries`, pour garder le même jeu de variables dans les trois modèles.
+- Mettre à jour les diapos : 32 variables, nouveaux scores.
+- Stabiliser le pli 2023 (patience 300 ou 3 graines).
+
+## 2026-12-06 : norme infinie et queues de la distribution des erreurs
+
+**Objectif :** suivre la remarque de l'encadrant : regarder les queues de la distribution des erreurs (norme infinie, grosses erreurs), pas seulement la MAE et la RMSE.
+
+**Ce qui a été fait :**
+- Nouveau script `queues_erreurs_lightgbm.py`. Indicateurs : norme infinie (max |erreur|), plus forte sur- et sous-estimation, quantiles 0,1 % / 1 % / 99 % / 99,9 %, heures au-delà de 2 et 3 GW, et les 10 pires heures avec leur type de jour. Comparaison 32 variables (avec pont), 29 variables et RTE J-1, sur les mêmes heures, en validation glissante 2022, 2023, 2024 (météo mesurée) et sur 2024 en météo prévue.
+- Sorties : `resultats/queues_erreurs_lightgbm.csv` et `figures/lightgbm_13_queues_erreurs.png`.
+- Le pli 2023 à 32 variables donnait une MAE de 1 837 MW. Recherche de la cause : patience 300, courbe sans arrêt anticipé, une variable à la fois, 3 graines, linear_lambda 1 000, sans arbres linéaires. Résultats dans `resultats/arbres_lineaires_3graines.csv`.
+
+**Résultat :** Marche pour 2024 : le pont réduit nettement la plus grosse erreur. Constat important : ce sont les arbres linéaires qui rendent le pli 2023 instable, pas le pont.
+
+**Chiffres :**
+- 2024, météo prévue (8 286 h) : norme infinie 6 358 → 4 742 MW avec le pont, quantile 99,9 % +3 675 → +3 497, heures > 2 GW 441 → 426. RTE J-1 : norme infinie 8 170 MW, 1 986 heures > 2 GW.
+- 2024, météo mesurée : norme infinie 6 200 → 4 585 MW. Les pires heures restent autour de Noël (26/12 : +4,6 GW) et du pont de l'Ascension (10/05 : +3,7 GW).
+- 2022 : norme infinie 9 255 MW (18-19/12/2022, crise de l'énergie). RTE : 8 812 MW.
+- Pli 2023, arbres linéaires : selon la graine, l'arrêt tombe à environ 50 arbres (MAE environ 1 870 MW), avec 29 variables + pont, + veille ou + lendemain. Sans arbres linéaires, les 3 graines sont stables : 32 variables MAE 830 à 880, norme infinie 4,8 à 5,6 GW ; 29 variables MAE 885 à 917, norme infinie 7,5 à 8,0 GW.
+- 32 variables, moyenne de 3 graines, avec / sans arbres linéaires : 2022 MAE 1 387 / 1 369 ; 2023 1 395 / 863 ; 2024 700 / 725 (pics > 75 GW : 1 046 / 1 362). Moyenne des 3 années : MAE 1 161 / 986, norme infinie 7 627 / 6 802 MW.
+
+**Suite :**
+- Décider si on garde les arbres linéaires : meilleurs sur 2024 et sur les pics, mais instables sur 2023.
+- Modèle par région : la base Neon n'a la conso et la météo que pour la France. Il faut télécharger la conso régionale (RTE éCO2mix, ODRÉ) et la météo par région.
+- Tableau des risques (fréquence, impact) pour la diapo de la semaine prochaine.
+
+## 2026-12-06 : autre piste pour les pics de froid, sans arbres linéaires
+
+**Objectif :** trouver une façon de mieux prévoir les pics de froid avec des arbres normaux (stables), pour ne plus dépendre des arbres linéaires (instables sur 2023).
+
+**Ce qui a été fait :**
+- Validation glissante 2022, 2023, 2024 en météo mesurée, 32 variables, arbres normaux.
+- Pistes testées (graine 42) : degrés-jours de chauffage (`hdd24 = max(0, 15 - temp_moy_24h)`, `hdd72`), cible = écart à `moy_7j_48h`, cible = résidu d'une base thermique linéaire (gradient de chauffage par heure, ajusté sur le train seul).
+- Puis 3 graines pour les deux meilleures et leur moyenne (50/50).
+- Scripts : `experiences/pics_froid_pistes.py`, `experiences/pics_froid_moyenne.py`. Résultats : `resultats/pics_froid_pistes.csv`, `resultats/pics_froid_moyenne_3graines.csv`.
+
+**Résultat :** la moyenne « arbres normaux + degrés-jours » et « résidu thermique + degrés-jours » bat les arbres linéaires en moyenne sur 3 ans et sur les heures froides, et reste stable selon la graine. Elle reste moins bonne que les arbres linéaires sur les pics > 75 GW de 2024.
+
+**Chiffres (moyenne de 3 graines, MAE en MW) :**
+| | 2022 | 2023 | 2024 | Moyenne | Norme inf. moy. | Pics > 75 GW 2024 |
+|---|---|---|---|---|---|---|
+| Arbres linéaires (officiel) | 1 387 | 1 395 | 700 | 1 161 | 7 627 | 1 046 |
+| Arbres normaux | 1 369 | 863 | 725 | 986 | 6 802 | 1 362 |
+| Normaux + degrés-jours | 1 375 | 888 | 735 | 999 | 6 660 | 1 381 |
+| Moyenne dj / résidu thermique | 1 402 | 831 | 714 | 982 | 6 655 | 1 181 |
+
+- Heures froides (temp_moy_24h < 3 °C) en 2024 : 1 109 MW pour la moyenne, 1 234 MW pour les degrés-jours seuls.
+- L'écart à `moy_7j_48h` dégrade tout (pics 2024 : 1 938 MW).
+- Les arbres linéaires changent encore d'une exécution à l'autre : 2023 à 1 031 MW ici, 1 837 MW lors d'un essai précédent.
+
+**Suite :**
+- Décider si on remplace les arbres linéaires par la moyenne dj / résidu thermique dans `train_lightgbm.py`.
+
+## 2026-12-06 : arbres linéaires pour les pics, moyenne dj / résidu pour le reste
+
+**Objectif :** tester l'idée de prendre le modèle à arbres linéaires seulement pour les pics de froid et la moyenne dj / résidu thermique ailleurs.
+
+**Ce qui a été fait :**
+- Mêmes plis (2022, 2023, 2024, météo mesurée) et mêmes 3 graines (42, 1, 2).
+- Le choix du modèle se fait avec une information connue la veille : la prévision de la moyenne (seuil 70 ou 75 GW), la température lissée (seuil 3 ou 5 °C), ou une bascule douce (poids du linéaire qui passe de 0 à 1 entre 65 et 80 GW prévus). Variante testée en plus : moyenne simple des 3 modèles.
+- Script : `experiences/pics_froid_aiguillage.py`. Résultats : `resultats/pics_froid_aiguillage.csv`.
+
+**Résultat :** l'aiguillage marche. La bascule douce reprend les pics des arbres linéaires et garde la stabilité de la moyenne ailleurs. La moyenne des 3 modèles a la meilleure MAE, mais elle est moins bonne sur les pics.
+
+**Chiffres (moyenne de 3 graines, MAE en MW) :**
+| | 2022 | 2023 | 2024 | Moy. | Norme inf. moy. | Froid moy. | Pics > 75 GW 2024 |
+|---|---|---|---|---|---|---|---|
+| Arbres linéaires seuls | 1 342 | 1 119 | 740 | 1 067 | 7 136 | 1 633 | 1 070 |
+| Moyenne dj / résidu | 1 402 | 831 | 714 | 982 | 6 655 | 1 577 | 1 181 |
+| Bascule douce 65-80 GW | 1 387 | 841 | 714 | 981 | 6 327 | 1 540 | 1 097 |
+| Linéaire si prévu > 75 GW | 1 390 | 835 | 714 | 980 | 6 182 | 1 543 | 1 144 |
+| Moyenne des 3 | 1 350 | 865 | 702 | 972 | 6 594 | 1 563 | 1 119 |
+
+- Les écarts de MAE entre ces variantes (environ 10 MW) sont du même ordre que l'écart d'une graine à l'autre.
+
+**Suite :**
+- Choisir entre la bascule douce et la moyenne des 3, puis l'intégrer dans `train_lightgbm.py`. Valider ensuite sur 2024 en météo prévue.
+
+## 2026-12-06 : diapos du comité de pilotage (COPIL)
+
+**Objectif :** préparer les 3 diapos du COPIL (7 min, 2 orateurs) : projet, équipe et livrables (1 min) ; planning révisé contre initial, avec les heures globales et par tâche, les décalages et leur solution (3 min) ; indicateurs de suivi (3 min).
+
+**Ce qui a été fait :**
+- `Présentation/copil/POWER_COPIL.pptx`, au style du comité d'organisation v6. Généré par `Présentation/copil/construire_copil.js` (pptxgenjs).
+- Diapo 1 : objectif, rôles des 5 membres, 6 livrables avec leur état.
+- Diapo 2 : Gantt initial / révisé de 10 tâches, heures initiales et révisées par tâche (650 h → 700 h), écarts. Trois décalages avec leur solution : données +1 semaine, météo prévue ajoutée, test 2025 +3 semaines.
+- Diapo 3 : LightGBM face à RTE sur 2024 en météo prévue (MAE 744 contre 1 382 MW, norme infinie 4,7 contre 8,2 GW, 426 contre 1 986 h au-dessus de 2 GW, MAE par saison). Suivi du projet : +7,7 % d'heures, 3 décalages, 1 part TIGGE sur 5 reçue, 33 commits et 90 entrées de journal.
+- Le texte à dire est dans les notes de chaque diapo.
+
+**Résultat :** le fichier passe la validation. Rendu vérifié pour les diapos 1 et 2. Le graphique de la diapo 3 n'a pas pu être vu : l'aperçu macOS n'affiche pas les graphiques.
+
+**Chiffres :** heures par tâche estimées (total 650 h et 700 h repris de la v6), à recaler sur le Google Doc des heures.
+
+**Suite :** vérifier les heures par tâche et la date du COPIL (mise au 15/12), puis choisir les 2 orateurs.
+
+## 2026-12-06 : COPIL, planning refait à partir du planning de base
+
+**Objectif :** reprendre la diapo planning du COPIL à partir du planning de base (comité d'organisation v6) et du planning présenté le 25/11, et corriger les livrables.
+
+**Ce qui a été fait :**
+- Les phases du planning de base sont en gras, avec leur barre grise et leurs heures initiales. Les tâches du planning du 25/11, mises à jour au 06/12, sont dessous avec leurs heures révisées.
+- Test final 2025 remis du 18 au 24 janvier, comme sur le planning du 25/11.
+- Ligne « Gestion de projet » retirée ; les heures des phases sont recalculées (total toujours 650 h → 700 h).
+- Livrable « Rapport et soutenance, au fil de l'eau » remplacé par « Document de suivi » (journaux, comptes rendus, heures, difficultés).
+
+**Résultat :** le fichier passe la validation. Rendu des diapos 1 et 2 vérifié.
+
+**Chiffres :** les heures par phase et par tâche restent des estimations, à recaler sur le Google Doc.
+
+**Suite :** vérifier les heures et la date du COPIL.
+
+## 2026-12-06 : COPIL, Gantt repris du planning du 1er décembre
+
+**Objectif :** aligner la diapo planning du COPIL sur le dernier Gantt (1er décembre), mis à jour au 6 décembre.
+
+**Ce qui a été fait :**
+- Les 20 tâches du Gantt du 1er décembre sont reprises, avec les mêmes dates, et rangées sous les 5 phases du planning de base (barre grise).
+- État mis à jour au 6 décembre :
+  - distribution des erreurs et variable « pont » passées à terminé ;
+  - valeurs extrêmes passées en cours ;
+  - météo prévue ECMWF prolongée jusqu'au 21/12 (file d'attente du serveur) ;
+  - validation sur 3 ans en météo prévue décalée au 14/12 → 04/01.
+- Heures données par phase seulement : pas d'heures par sous-tâche.
+- Jalons : COPIL le 14/12, soutenance le 01/02. Ligne « aujourd'hui, 6 déc. ».
+- Colonne de droite « Décalages et solutions » : données +1 semaine, ECMWF +11 jours, test 2025 +3 semaines, tâches ajoutées.
+
+**Résultat :** le fichier passe la validation. Rendu de la diapo 2 vérifié.
+
+**Chiffres :** heures par phase estimées (650 h → 700 h au total).
+
+**Suite :** recaler les heures sur le Google Doc des heures.
+
+## 2026-12-06 : COPIL du 9 décembre refait en LaTeX, écarts recalculés
+
+**Objectif :** refaire les 3 diapos du COPIL du 9 décembre en LaTeX, au style bleu des présentations précédentes, avec des écarts qui collent aux barres du Gantt.
+
+**Ce qui a été fait :**
+- `Présentation/copil/copil.tex` et `copil.pdf` (Beamer, préambule repris de `reglage_lightgbm.tex`). Le PowerPoint est supprimé.
+- Le Gantt est calculé à partir des dates par `Présentation/copil/generateur/construire_copil.py`, qui lit `dates_planning.py` et `copil_modele.tex`.
+- Décalage de fin = fin révisée (dernière tâche de la phase) moins fin du planning de base. État des tâches au 9 décembre, vérifié par le script : terminé si la tâche finit avant, en cours si elle chevauche cette date, à venir si elle commence après.
+- Rapport et soutenance : début au 28 décembre. COPIL au 9 décembre (jalon), plus de ligne « aujourd'hui ».
+- Réglage sur 3 années et incertitude prolongés au 14/12 (encore en cours le 9/12). Validation en météo prévue décalée au 21/12 → 04/01, après la fin de l'archive ECMWF.
+
+**Résultat :** compilé avec tectonic, les 3 pages vérifiées à l'écran, aucun chevauchement.
+
+**Chiffres (par phase) :**
+| Phase | Fin prévue | Fin révisée | Décalage | Heures |
+|---|---|---|---|---|
+| Données et qualité | 02/11 | 21/12 | +49 j | 150 → 270 |
+| Modèles et ablation | 15/12 | 14/12 | à l'heure | 250 → 250 |
+| Optimisation, test 2025 | 04/01 | 25/01 | +21 j | 50 → 40 |
+| Tableau de bord | 19/01 | 25/01 | +6 j | 100 → 50 |
+| Rapport et soutenance | 31/01 | 31/01 | à l'heure | 100 → 90 |
+| Total | | | | 650 → 700 (+50 h, +7,7 %) |
+
+- Les heures par phase restent des estimations.
+
+**Suite :** recaler les heures sur le Google Doc ; confirmer avec Maxime la fin de l'incertitude.
+
+## 2026-12-06 : COPIL recalé sur la soutenance du 20 janvier
+
+**Objectif :** caler le planning du COPIL sur la soutenance du 20 janvier, ne plus prévoir de baisse d'heures pour les phases à venir, et rendre le décalage de fin lisible.
+
+**Ce qui a été fait :**
+- Test final 2025 du 5 au 8 janvier, juste après la validation en météo prévue (21/12 → 04/01). Tableau de bord jusqu'au 15/01. Rapport et soutenance du 28/12 au 20/01 (fin du planning de base aussi mise au 20/01).
+- Heures : les phases en cours ou à venir gardent leur budget initial. Seules les données dépassent (+120 h). Total 650 → 770 h (+18,5 %).
+- Nouvelles colonnes « fin prévue » et « fin révisée » à côté du décalage, avec la définition sous le Gantt : décalage = fin révisée (dernière tâche de la phase) − fin prévue au planning de base ; négatif = en avance.
+
+**Résultat :** compilé, les 3 pages vérifiées à l'écran.
+
+**Chiffres :**
+| Phase | Fin prévue | Fin révisée | Décalage | Heures |
+|---|---|---|---|---|
+| Données et qualité | 02/11 | 21/12 | +49 j | 150 → 270 |
+| Modèles et ablation | 15/12 | 14/12 | −1 j | 250 → 250 |
+| Optimisation, test 2025 | 04/01 | 08/01 | +4 j | 50 → 50 |
+| Tableau de bord | 19/01 | 15/01 | −4 j | 100 → 100 |
+| Rapport et soutenance | 20/01 | 20/01 | 0 j | 100 → 100 |
+| Total | | | | 650 → 770 |
+
+**Suite :** remplacer les +120 h estimées des données par les heures réelles du Google Doc.
+
+## 2026-12-06 : COPIL, diapos allégées
+
+**Objectif :** alléger les diapos du COPIL.
+
+**Ce qui a été fait :**
+- Diapo 1 : « Mohamed (Momo) » devient « Mohamed » ; « (sprints d'une semaine, Notion et Git) » retiré.
+- Diapo 2 : la colonne « Décalages et solutions » est réduite à des mots-clés, une cause et une solution par décalage (données, optimisation, heures) ; la phrase qui définit le décalage de fin est retirée.
+
+**Résultat :** compilé, diapos 1 et 2 vérifiées à l'écran.
+
+**Chiffres :** aucun nouveau.
+
+**Suite :** recaler les heures sur le Google Doc.
+
+## 2026-12-06 : COPIL, rôles élargis
+
+**Objectif :** donner dans la diapo 1 des rôles qui couvrent tout le projet, pas seulement la tâche en cours.
+
+**Ce qui a été fait :** rôles de la diapo 1 :
+- Mohamed : chef de projet, LightGBM ;
+- Hugo : LightGBM, données météo mesurée et prévue ;
+- Amine : XGBoost, tableau de bord ;
+- Maxime : base de données, CatBoost, incertitude ;
+- Yassine : XGBoost, séries temporelles, hybride.
+
+**Résultat :** compilé, diapo vérifiée à l'écran.
+
+**Chiffres :** aucun nouveau.
+
+**Suite :** faire valider les rôles par l'équipe.
+
+## 2026-12-06 : COPIL, diapos moins denses
+
+**Objectif :** rendre les 3 diapos du COPIL moins denses.
+
+**Ce qui a été fait :**
+- Diapo 1 : objectif en une phrase ; une ligne courte par livrable ; cartes moins hautes.
+- Diapo 2 : noms de tâches raccourcis (sans les années ni les parenthèses) ; « Total » au lieu de « Total équipe (5 membres) » ; décalages en trois blocs (titre, cause, → solution).
+- Diapo 3 : sous-titre raccourci ; MAPE retirée ; libellés des 4 indicateurs de suivi raccourcis.
+
+**Résultat :** compilé, les 3 pages vérifiées à l'écran.
+
+**Chiffres :** aucun nouveau.
+
+**Suite :** recaler les heures sur le Google Doc.
+
+## 2026-12-08 : diapos LightGBM de la semaine (pont, erreurs extrêmes, pics de froid)
+
+**Objectif :** préparer la partie LightGBM de la séance de la semaine.
+
+**Ce qui a été fait :** nouvelle présentation `Présentation/pont_queues_pics_lightgbm/pont_queues_pics_lightgbm.tex`, même style bleu que celle du 1er décembre. Une page de titre et 4 diapos dévoilées au fil des clics :
+- variable pont : 29 → 32 variables, tableau 2024 en météo prévue face à RTE, erreur sur les ponts ;
+- erreurs extrêmes : figure 13, plus grosse erreur, heures au-delà de 2 et 3 GW ;
+- instabilité des arbres linéaires : barres 2022 / 2023 / 2024 / pics 2024, arbres linéaires face aux arbres normaux ;
+- piste de la bascule entre 65 et 80 GW prévus, présentée comme piste et pas comme modèle officiel.
+
+**Résultat :** PDF compilé ; les 5 pages ont été vérifiées à l'écran, sans débordement.
+
+**Chiffres :** ceux des entrées du 29/11 et du 06/12.
+- 2024 en météo prévue : MAE 761 → 744 MW (RTE : 1 382), plus grosse erreur 6 358 → 4 742 MW (RTE : 8 170).
+- Heures au-delà de 2 GW : 426 (RTE : 1 986). Au-delà de 3 GW : 63 (RTE : 565).
+- Bascule : MAE 981, pics 2024 : 1 097 MW.
+
+**Suite :** présenter. Choisir entre la bascule et la moyenne des 3 modèles, puis valider sur 2024 en météo prévue. Transmettre la variable pont à Amine et Maxime.
+
+## 2026-12-08 : texte de l'oral du COPIL
+
+**Objectif :** écrire ce qu'on dit à l'oral au comité de pilotage du 9 décembre (7 minutes, 3 diapos).
+
+**Ce qui a été fait :**
+- `Présentation/copil/oral_copil.md` : le texte de chaque diapo (1, 3 et 3 minutes), avec les gestes à faire, puis les questions probables du jury et leurs réponses.
+- Diapo 3 du COPIL : « 1 sur 5 » parts ECMWF reçues passe à « 2 sur 5 », car la part de Momo est poussée depuis le 07/12. Corrigé dans `copil.tex` et `generateur/copil_modele.tex`, puis PDF recompilé.
+
+**Résultat :** le texte fait environ 850 mots, soit à peu près 7 minutes.
+
+**Chiffres :** aucun nouveau (ceux des diapos du COPIL).
+
+**Suite :** choisir les 2 personnes qui présentent, et répéter avec un chronomètre.
+
+## 2026-12-09 : présentation de la séance (Momo + Maxime, problèmes, Gantt avec vacances)
+
+**Objectif :** préparer la présentation de la semaine avec mes diapos, celles de Maxime, la présentation du sujet, les problèmes rencontrés et le Gantt, en y faisant apparaître les vacances.
+
+**Ce qui a été fait :**
+- Nouvelle présentation `Présentation/seance_semaine_7_decembre/seance_semaine_7_decembre.tex`, dans le même style bleu. Ordre des diapos :
+  - titre ;
+  - le projet en un schéma (repris du 1er décembre) ;
+  - intercalaire Mohamed, puis mes 4 diapos (pont, erreurs extrêmes, arbres linéaires, bascule) ;
+  - intercalaire Maxime, puis ses 3 diapos telles quelles (conso par région, régions face au froid, CatBoost avec les ponts), copiées dans `equipe/maxime_regions_ponts.pdf` ;
+  - les problèmes rencontrés (Mohamed, Hugo, Maxime), avec leur état ;
+  - le Gantt.
+- Gantt généré par `gantt_vacances.py` à partir des dates du COPIL (`copil/generateur/dates_planning.py`). Les vacances (Toussaint du 17/10 au 01/11, Noël du 19/12 au 03/01) y apparaissent en bandes orange clair.
+
+**Résultat :** PDF compilé, 13 diapos (28 pages avec les étapes). Chaque diapo vérifiée à l'écran.
+
+**Chiffres :** ceux des entrées du 29/11, du 06/12 et du 08/12, et des diapos de Maxime : 1 367 424 lignes régionales ; 407 Mo utilisés sur 500 dans Neon ; MAPE des ponts dans CatBoost 7,9 % → 3,0 %.
+
+**Suite :** vérifier les dates de vacances avec le calendrier de l'école (j'ai pris le calendrier national). Ajouter les diapos de Hugo, Amine et Yassine s'ils en envoient.
+
+## 2026-12-09 : présentation de la séance, ajout des diapos d'Amine et de Hugo
+
+**Objectif** : compléter la présentation de la semaine avec les diapos reçues d'Amine et de Hugo.
+
+**Ce qui a été fait** :
+- PDF copiés dans `Présentation/seance_semaine_7_decembre/equipe/` : `amine_xgboost_ponderation.pdf` (6 pages), `hugo_regional.pdf` (3 pages).
+- Ordre : Mohamed, Amine (après les erreurs extrêmes LightGBM), Maxime, Hugo (après la conso par région de Maxime), problèmes, Gantt.
+- Tableau des problèmes : une ligne Amine (erreurs extrêmes, pondération temporelle) et une ligne Hugo (passage au régional).
+- Sous-titre de la page de titre mis à jour.
+
+**Résultat** : 39 pages, 24 diapos, chaque nouvelle page vérifiée à l'écran.
+
+**Chiffres repris des diapos** :
+- Amine : pire erreur 13 250,6 MW, 7,44 fois le RMSE (1 779,9 MW) ; pondération temporelle RMSE 1 684,2 → 1 619,4 MW (−3,85 % en CV).
+- Hugo : MAE national → régional, validation 2022-2024 en météo prévue : LightGBM 2 106 → 1 995 MW, XGBoost 2 120 → 1 899, CatBoost 2 422 → 1 924.
+
+**Suite** : manque Yassine ; dates de vacances à confirmer avec le calendrier de l'école.
+
+## 2026-12-13 : test gaussien des erreurs, double prédiction (conso + σ), bascule sans fuite
+
+**Objectif** : consignes de la séance du 9 décembre. (1) tester si les erreurs de LightGBM sont gaussiennes ; (2) moyenne et variance non biaisées, densité de probabilité ; (3) prédire un écart-type σ en plus de la conso, pour détecter les anomalies, et décider quand utiliser les arbres linéaires avec ce qu'on connaît la veille, sans savoir à l'avance qu'il y aura une valeur extrême.
+
+**Ce qui a été fait** :
+- Nouveau script `incertitude_lightgbm.py`. LightGBM, matplotlib, pyarrow, python-dotenv, sqlalchemy et psycopg installés dans le `.venv` du projet (ils n'y étaient pas).
+- Prédictions hors échantillon 2016-2023 : pour chaque année Y, entraînement jusqu'à Y-2, arrêt anticipé sur Y-1, prédiction de Y. Arbres normaux (N) et arbres linéaires (L), 32 variables.
+- Modèle σ : LightGBM sur |erreur hors échantillon − médiane de l'année| (sans retirer le biais annuel, le biais de la crise 2022 était appris comme de l'incertitude : σ 2,4 fois trop grand). σ = √(π/2) · E|erreur|.
+- Bascules testées : poids des arbres linéaires selon la conso prévue, le σ prévu ou la température prévue. Seuils choisis sur 2022-2023, testés sur 2024 en météo prévue ; puis en croisé (choix sur 2022, test 2023, et l'inverse). Référence « triche » : linéaire si la vraie conso > 75 GW.
+- Figures `lightgbm_14_residus_gauss.png` (densité + loi normale + QQ-plot) et `lightgbm_15_double_prediction.png` (bande ± 1,96 σ, σ prévu contre erreur réelle). Résultats dans `resultats/incertitude_lightgbm.csv`.
+
+**Résultat** :
+- Les erreurs ne sont pas gaussiennes : queues épaisses, surtout côté surestimation. Divisées par le σ prévu, elles s'en rapprochent (kurtosis 1,16 → 0,42) : une partie des queues vient de ce que l'incertitude change d'une heure à l'autre.
+- Le σ prévu classe les heures risquées, mais faiblement (corrélation 0,28 avec |erreur|), et il est encore trop large en 2024 (erreur / σ a un écart-type de 0,66 au lieu de 1). Le seuil d'anomalie calé sur 2022-2023 (k = 4,2) ne signale aucune heure de 2024.
+- Aucune bascule n'est stable d'une année à l'autre. Même en trichant (en sachant quand la conso dépasse 75 GW), la bascule ne gagne rien : sur 2023 les arbres linéaires sont moins bons sur les pics (2 916 contre 2 756 MW).
+- La moyenne simple des deux modèles (moitié-moitié), sans aucun seuil donc sans fuite possible, est la meilleure ou presque partout.
+
+**Chiffres** :
+- Erreurs 2024, météo prévue (8 286 h) : moyenne −178 MW, écart-type (n−1) 1 002 MW, asymétrie 0,20, kurtosis en excès 1,16, Jarque-Bera 517 (p ≈ 1e-113). Au-delà de 3σ : 80 h (22 attendues pour une normale) ; au-delà de 4σ : 5 h (0,5 attendue).
+- Erreurs 2016-2023 hors échantillon (70 130 h) : moyenne +735 MW, écart-type 1 547 MW, asymétrie 1,07, kurtosis 3,6, au-delà de 4σ : 315 h (4,4 attendues).
+- σ : les 10 % d'heures au σ le plus haut contiennent 106 des 491 heures à plus de 2 GW d'erreur (22 %, contre 10 % au hasard). Couverture de ± 1,96 σ : 99,3 % (95 % visé).
+- 2024 météo prévue, MAE / RMSE / norme infinie (MW) : normaux 776 / 1 018 / 4 775 ; linéaires 755 / 988 / 4 748 ; moitié-moitié 750 / 982 / 4 393 ; ancienne bascule 65-80 GW 775 / 1 016 / 4 775. 2024 n'a que 10 h au-dessus de 75 GW.
+- Croisé, test 2023 : MAE normaux 1 935, linéaires 1 882, moitié-moitié 1 890, bascule σ 1 878. Test 2022 : normaux 1 427, linéaires 1 423, moitié-moitié 1 372 (meilleure), bascule σ 1 409.
+
+**Suite** :
+- Remplacer la bascule 65-80 GW par la moyenne normaux + linéaires dans `train_lightgbm.py`, puis valider sur 2024 en météo prévue.
+- Recaler l'échelle de σ (le modèle σ sur-estime) : par exemple calibrer σ sur l'année la plus récente, ou passer à une régression quantile.
+- À montrer en séance : figure 14 (pas gaussien) et le tableau des bascules.
+
+## 2026-12-15 : LightGBM validé en météo prévue lue dans Neon
+
+**Objectif** : utiliser la météo prévue maintenant chargée dans Neon (table `meteo_prevue`) pour l'entraînement LightGBM.
+
+**Ce qui a été fait** :
+- Table `meteo_prevue` de Neon : prévision Open-Meteo de la veille (« previous runs, day1 »), France seulement, du 19/01/2024 au 31/12/2025. Rien avant 2024, donc pas de quoi entraîner sur de la météo prévue : l'entraînement reste en météo mesurée (≤ 2023).
+- Option `METEO=prevue` ajoutée à `train_lightgbm.py` : la météo de 2024 est remplacée par la prévue lue dans Neon (requête limitée à 2024 ; 2025, le test, n'est pas lue). Températures lissées 24 h / 72 h recalculées sur la prévue. Arrêt anticipé et scores sur les heures où la prévision est complète. Le même modèle est aussi scoré en météo mesurée sur les mêmes heures.
+- Figures à part : `figures/lightgbm_prevue_01` à `06` (les figures officielles ne bougent pas). Semaine de janvier décalée au 22-29/01 (la prévue commence le 19/01).
+- Lancer : `METEO=prevue .venv/bin/python train_lightgbm.py`.
+
+**Résultat** : en météo prévue, LightGBM reste deux fois meilleur que RTE J-1. La prévision météo coûte 46 MW de MAE par rapport à la météo mesurée.
+
+**Chiffres** (validation 2024, 8 286 h communes, arbres linéaires, arrêt à 1 807 arbres) :
+- LightGBM, météo prévue : MAE 755 MW, RMSE 988, MAPE 1,53 %, biais −208.
+- Même modèle, météo mesurée : MAE 709, RMSE 918, MAPE 1,44 %, biais −243.
+- RTE J-1 : MAE 1 382, RMSE 1 703, MAPE 2,84 %, biais −1 109.
+- Naïve 7 jours : MAE 2 912.
+- SHAP par famille : calendrier 32 %, passé de la conso 31 %, météo 27 %, événements 10 %.
+
+**Suite** :
+- Pour entraîner sur de la météo prévue, il faudrait l'archive TIGGE (2022-2024, les 5 parts sont maintenant sur GitHub) chargée dans Neon ou fusionnée.
+- 2025 est dans `meteo_prevue` : prête pour le test final, à n'utiliser qu'une fois.
+
+## 2026-12-15 : LightGBM entraîné sur la météo prévue TIGGE (2022-2024)
+
+**Objectif** : entraîner LightGBM sur de la météo prévue, pas seulement valider avec. Neon n'a que la prévision Open-Meteo (19/01/2024 -> 2025), mais les 5 parts TIGGE de l'équipe couvrent 02/2022 -> 12/2024.
+
+**Ce qui a été fait** :
+- `train_lightgbm.py` : nouveau mode `METEO=tigge`. Il fusionne les 5 parquets de `donnees/meteo_prevue_tigge/` (code_region FR) et remplace la météo de 2022, 2023 et 2024 ; 2016-2021 restent en mesurée. Les heures sans prévision sont retirées (trous : 01/2022, 08/2022, 01/2023, 05/2024). Figures `lightgbm_tigge_*`.
+- `meteo_prevue_lightgbm.py` : modèle M (entraîné en mesurée) contre modèle T (entraîné avec TIGGE 2022-23). Chacun est scoré sur 2024 en météo mesurée, TIGGE et Open-Meteo, sur les mêmes 7 474 h. Arrêt anticipé sur 2024 TIGGE.
+
+**Résultat** :
+- Entraîner sur la même source que celle de la prédiction compte : M en TIGGE fait 823 MW, T en TIGGE fait 752 MW.
+- Les deux combinaisons cohérentes se valent : M + Open-Meteo fait 749 MW, T + TIGGE fait 752 MW.
+- TIGGE est 0,6 °C plus froid que la météo mesurée, chaque année (écart absolu 0,8 °C). Open-Meteo est presque sans biais (−0,1 °C, écart absolu 0,48 °C).
+- TIGGE s'arrête au 01/01/2025, donc pour le test 2025 seule la prévision Open-Meteo de Neon est disponible.
+
+**Chiffres** (MAE / RMSE en MW, 2024, 7 474 h) :
+
+| Modèle | Mesurée | TIGGE | Open-Meteo |
+|---|---|---|---|
+| M (train mesurée) | 707 / 917 | 823 / 1 061 | 749 / 986 |
+| T (train TIGGE 22-23) | 809 / 1 057 | 752 / 975 | 837 / 1 101 |
+
+- RTE J-1 : 1 349 / 1 663 ; naïve 7 jours : 2 948.
+- Run officiel `METEO=tigge` (7 971 h) : LightGBM 774 / 1 008 ; même modèle en mesurée 836 ; RTE 1 402.
+
+**Suite** :
+- Pour le test 2025, garder le modèle M avec Open-Meteo, sauf si TIGGE 2025 est téléchargé.
+- Corriger le biais de −0,6 °C de TIGGE (points de grille contre stations ?) avant de l'utiliser.
+
+## 2026-12-15 : météo prévue TIGGE, trous comblés au lieu de retirés
+
+**Objectif** : ne plus retirer les heures sans prévision TIGGE ; les combler avec l'autre source.
+
+**Ce qui a été fait** :
+- `train_lightgbm.py` : nouvelle fonction `meteo_tigge_comblee()` (TIGGE, puis Open-Meteo de Neon là où TIGGE manque) et option `avec_meteo_prevue(..., combler=True)`.
+- Mai 2024 est comblé par Open-Meteo. Janvier 2022, août 2022 et janvier 2023 sont comblés en météo mesurée (aucune prévision n'existe avant 2024 hors TIGGE) : 1 517 h en 2022 et 744 h en 2023.
+- Aucune heure retirée : 105 025 h d'entraînement pour les deux modèles. Comparaison sur 8 286 h de 2024.
+
+**Résultat** :
+- Le modèle entraîné avec TIGGE (T) fait moins bien que le modèle entraîné en mesurée (M) : 784 MW en TIGGE contre 754 MW pour M en Open-Meteo.
+- Le meilleur montage réaliste devient M + Open-Meteo, qui est aussi le seul disponible pour 2025.
+- T s'arrête plus tôt (1 749 arbres au lieu de 2 470 dans l'essai précédent).
+
+**Chiffres** (MAE / RMSE en MW, 2024, 8 286 h) :
+
+| Modèle | Mesurée | TIGGE | Open-Meteo |
+|---|---|---|---|
+| M (train mesurée) | 709 / 917 | 820 / 1 054 | 754 / 987 |
+| T (train TIGGE, trous comblés) | 818 / 1 065 | 784 / 1 014 | 857 / 1 124 |
+
+- RTE J-1 : 1 382 / 1 703.
+- Run officiel `METEO=tigge` (8 783 h) : 808 / 1 051 ; RTE 1 428.
+
+**Suite** : garder M avec Open-Meteo pour le test 2025 ; corriger le biais de −0,6 °C de TIGGE avant de le réutiliser.
+
+## 2026-12-15 : erreurs sur toute l'année 2024, météo prévue TIGGE / Open-Meteo / RTE
+
+**Objectif** : comparer les erreurs de prédiction sur toute l'année 2024, en météo prévue (TIGGE ou Open-Meteo), avec RTE J-1.
+
+**Ce qui a été fait** :
+- Nouveau script `comparaison_annee_meteo.py`, sur 8 783 h (01/01 -> 31/12/2024).
+- Modèle T (entraîné en TIGGE, trous comblés) et modèle M (entraîné en mesurée), arrêt anticipé sur 2024.
+- Météo 2024 complétée dans les deux sens : TIGGE avec Open-Meteo en mai, Open-Meteo avec TIGGE du 1er au 18 janvier.
+
+**Résultat** :
+- T avec TIGGE bat RTE de 620 MW de MAE.
+- Donner Open-Meteo à T le dégrade (880 MW, erreur maximale 9,3 GW) : la source de prévision doit être la même à l'entraînement et à la prédiction.
+- M avec Open-Meteo reste légèrement devant (788 MW).
+
+**Chiffres** (MW) :
+
+| Prévision | MAE | RMSE | MAPE | Biais | Erreur max | P95 | h > 2 GW |
+|---|---|---|---|---|---|---|---|
+| LightGBM T, TIGGE | 808 | 1 051 | 1,61 % | −234 | 5 159 | 2 125 | 549 |
+| LightGBM T, Open-Meteo | 880 | 1 154 | 1,74 % | −322 | 9 257 | 2 365 | 783 |
+| LightGBM M, Open-Meteo | 788 | 1 036 | 1,56 % | −152 | 5 235 | 2 124 | 543 |
+| RTE J-1 | 1 428 | 1 766 | 2,86 % | −1 146 | 8 170 | 3 352 | 2 238 |
+
+Figure : `figures/lightgbm_17_annee_meteo_par_mois.png`.
+
+**Suite** : T avec TIGGE reste le modèle retenu (décision : météo prévue à l'entraînement aussi). Il faudra TIGGE 2025 pour le test.
+
+## 2026-12-15 : comparaison complète 2024, modèles T et M avec chaque météo, et RTE
+
+**Objectif** : compléter le tableau précédent, qui ne testait pas M avec TIGGE ni les deux modèles en météo mesurée.
+
+**Ce qui a été fait** :
+- Nouveau script `comparaison_complete_meteo.py` : mêmes modèles T et M et mêmes heures que `comparaison_annee_meteo.py` (8 783 h de 2024), chaque modèle reçoit les 3 météos de 2024 (TIGGE, Open-Meteo, mesurée).
+- Indicateurs ajoutés : P99, heures > 3 GW, MAE sur les pics (> 75 GW, 136 h), MAE par grand froid (< 3 °C, 371 h), MAE par saison. Résultats : `resultats/comparaison_complete_meteo.csv`.
+
+**Résultat** :
+- Les 3 lignes déjà connues sont retrouvées à l'identique (808, 880, 788 MW).
+- Combinaison M + TIGGE retirée du tableau (non retenue).
+- Sur les pics, tous les LightGBM font entre 1 089 et 1 172 MW ; T avec TIGGE est le meilleur (1 089). RTE : 2 424.
+- Les deux modèles en météo mesurée (728 et 833 MW) ne sont qu'une référence : cette météo n'est pas connue la veille.
+
+**Chiffres** (MAE / RMSE / erreur max / h > 3 GW / pics, en MW) :
+- T + TIGGE : 808 / 1 051 / 5 159 / 86 / 1 089
+- T + Open-Meteo : 880 / 1 154 / 9 257 / 133 / 1 145
+- T + mesurée : 833 / 1 080 / 4 237 / 74 / 1 150
+- M + Open-Meteo : 788 / 1 036 / 5 235 / 76 / 1 172
+- M + mesurée : 728 / 939 / 4 847 / 29 / 1 137
+- RTE J-1 : 1 428 / 1 766 / 8 170 / 692 / 2 424
+
+**Suite** : rien de nouveau ; le choix T + TIGGE (ou M + Open-Meteo si TIGGE 2025 manque) tient.
+
+## 2026-12-15 : comparaison détaillée T+TIGGE / M+Open-Meteo / T+Open-Meteo / RTE
+
+**Objectif** : voir précisément la différence entre les trois montages LightGBM en météo prévue, sur toute l'année 2024.
+
+**Ce qui a été fait** :
+- `comparaison_annee_meteo.py` enregistre les prédictions dans `resultats/predictions_annee_meteo.parquet`.
+- `figures_annee_meteo.py` en tire les figures 18 à 23 (erreur par heure, biais par mois, distribution et queue, semaines types, écart entre sources, tableau) et le tableau `resultats/comparaison_annee_meteo_detail.md`.
+
+**Résultat** :
+- M + Open-Meteo est le meilleur LightGBM sur l'année (788 MW), au printemps, en été et en jours ouvrés.
+- T + TIGGE est le meilleur en hiver (1 072 MW), en automne (650), par froid < 3 °C (1 084) et le week-end (829).
+- T + Open-Meteo est le moins bon : le modèle T n'a pas appris le calage d'Open-Meteo.
+- Erreur maximale de T + Open-Meteo (9,3 GW, le 10/11/2024 à 00 h UTC) : Open-Meteo Neon donne un rayonnement de 236 W/m² en pleine nuit, une valeur aberrante que les arbres linéaires extrapolent.
+
+**Chiffres** (MAE en MW) :
+
+| Période | T+TIGGE | M+Open-Meteo | T+Open-Meteo | RTE |
+|---|---|---|---|---|
+| Année 2024 | 808 | 788 | 880 | 1 428 |
+| Hiver | 1 072 | 1 076 | 1 140 | 1 759 |
+| Printemps | 909 | 842 | 1 122 | 1 553 |
+| Été | 604 | 549 | 559 | 1 155 |
+| Automne | 650 | 685 | 703 | 1 247 |
+| Conso > 64 GW | 1 094 | 1 094 | 1 184 | 1 854 |
+| Froid < 3 °C | 1 084 | 1 134 | 1 105 | 2 152 |
+
+- Heure par heure : M+Open-Meteo est le meilleur des trois LightGBM sur 38,6 % des heures, T+TIGGE sur 35,9 %, T+Open-Meteo sur 25,6 %.
+
+**Suite** : signaler à Maxime les rayonnements nocturnes aberrants de `meteo_prevue` dans Neon.
+
+## 2026-12-15 : validation glissante sur 3 ans en météo prévue TIGGE
+
+**Objectif** : refaire la validation glissante (2022, 2023, 2024) avec la météo prévue, pas seulement sur 2024.
+
+**Ce qui a été fait** :
+- `glissante_meteo_prevue.py` : mêmes plis que `experiences_lightgbm.py`, mêmes PARAMS.
+- Modèle T (TIGGE dans l'entraînement dès 2022, trous comblés) et modèle M (entraînement en mesurée).
+- Validation en TIGGE (Open-Meteo en mai 2024), scores sur les heures avec une vraie prévision et RTE. Au pli 1, T = M (pas de prévision avant 2022).
+
+**Résultat** :
+- En moyenne sur 3 ans, LightGBM en météo prévue fait moins bien que RTE.
+- 2022 est très mauvais : surestimation de 1,5 GW en moyenne (biais +1 548 MW), arrêt à 146 arbres. En météo mesurée, la référence avait déjà +841 MW en 2022 (crise de l'énergie). L'écart supplémentaire vient probablement du biais froid de TIGGE (−0,6 °C), qui fait prévoir plus de chauffage.
+- En 2023, M bat RTE mais T non.
+- T ne bat M qu'en 2024 : le choix de T n'est pas stable sur 3 ans.
+
+**Chiffres** (MAE / biais en MW) :
+
+| | 2022 | 2023 | 2024 | Moyenne |
+|---|---|---|---|---|
+| T (train prévue) | 1 910 / +1 548 | 1 473 / +513 | 808 / −234 | 1 397 |
+| M (train mesurée) | 1 910 / +1 548 | 1 312 / +436 | 848 / +54 | 1 357 |
+| RTE J-1 | 1 025 / −597 | 1 366 / −1 199 | 1 428 / −1 146 | 1 273 |
+
+- Référence en météo mesurée (`experiences_lightgbm.csv`, reference_g2) : 1 394 / 1 085 / 723.
+
+**Suite** : corriger le biais de −0,6 °C de TIGGE (par station ou par mois, calculé sur les années d'entraînement), puis relancer les 3 plis.
+
+## 2026-12-15 : recherche de paramètres en météo prévue, validation glissante 3 ans
+
+**Objectif** : chercher les meilleurs paramètres LightGBM en météo prévue. Les PARAMS actuels ont été choisis en météo mesurée le 24/11.
+
+**Ce qui a été fait** :
+- `reglage_meteo_prevue.py` : modèle T (TIGGE dans l'entraînement dès 2022, trous comblés), 3 plis (2022, 2023, 2024), arrêt anticipé sur l'année validée.
+- 13 réglages appliqués par-dessus PARAMS, scores sur les heures avec une vraie prévision et RTE. Sortie : `resultats/reglage_meteo_prevue.csv`.
+
+**Résultat** :
+- lambda_30 (linear_lambda 30 au lieu de 100) a la meilleure moyenne : 1 195 MW, contre 1 397 pour la référence et 1 273 pour RTE. Il est meilleur ou égal à la référence sur les trois années.
+- 2022 : tous les réglages sont entre 1 827 et 1 982 MW (biais +1,5 GW). Aucun paramètre ne corrige 2022 : le modèle n'a ni prévision ni crise de l'énergie dans son entraînement.
+- 2023 : pli très instable. 5 réglages s'arrêtent avant 100 arbres avec un biais de +1,5 à +1,8 GW (MAE 1 900 à 2 260), les autres font 894 à 1 179 MW. Le classement moyen dépend surtout de ce pli.
+- 2024 : écarts faibles entre réglages (786 à 855 MW).
+
+**Chiffres** (MAE en MW) :
+
+| Réglage | 2022 | 2023 | 2024 | Moyenne |
+|---|---|---|---|---|
+| lambda_30 | 1 890 | 894 | 801 | 1 195 |
+| feuilles_63 | 1 856 | 974 | 815 | 1 215 |
+| min_800 | 1 919 | 974 | 786 | 1 226 |
+| sans_lineaire | 1 929 | 974 | 841 | 1 248 |
+| RTE J-1 | 1 025 | 1 366 | 1 428 | 1 273 |
+| reference (PARAMS) | 1 910 | 1 473 | 808 | 1 397 |
+| col_08 | 1 827 | 2 259 | 855 | 1 647 |
+
+**Suite** :
+- Vérifier lambda_30 avec plusieurs graines (instabilité du pli 2023) avant de changer PARAMS.
+- Essayer lambda_30 + min_800.
+
+## 2026-12-15 : vérification des réglages en météo prévue avec plusieurs graines
+
+**Objectif** : vérifier que lambda_30 n'a pas gagné par chance sur le pli 2023, instable.
+
+**Ce qui a été fait** :
+- `reglage_meteo_prevue.py --graines 0 1 2` sur reference, lambda_30, min_800 et lambda_30_min_800, 3 plis, météo prévue (modèle T).
+- 36 entraînements. Sortie : `resultats/reglage_meteo_prevue_graines.csv`.
+- Moyennes ci-dessous sur 4 graines (0, 1, 2 et 42, celle du premier passage).
+
+**Résultat** :
+- lambda_30 avait gagné par chance : 894 MW en 2023 avec la graine 42, mais 946 à 1 216 MW avec les autres graines. Sa moyenne sur 4 graines (1 250) est à peine meilleure que la référence.
+- min_800 (min_child_samples 800 au lieu de 400) est le meilleur et le plus stable.
+  - Avec chacune des 4 graines, il bat la référence en 2024.
+  - En 2023, il est meilleur en moyenne, et 3 graines sur 4 battent toutes les graines de la référence.
+  - Il perd 18 MW en moyenne sur 2022, une année qu'aucun réglage ne sauve.
+- Le pli 2023 reste dispersé selon la graine : écart de 100 à 450 MW entre graines.
+
+**Chiffres** (MAE en MW, moyenne sur 4 graines, [min - max]) :
+
+| Réglage | 2022 | 2023 | 2024 | Moyenne |
+|---|---|---|---|---|
+| min_800 | 1 895 | 965 [879 - 1 027] | 794 [786 - 806] | 1 218 |
+| lambda_30_min_800 (3 graines) | 1 885 | 1 027 | 798 | 1 237 |
+| lambda_30 | 1 879 | 1 052 [894 - 1 216] | 819 | 1 250 |
+| reference (PARAMS) | 1 877 | 1 169 [1 024 - 1 473] | 819 [808 - 842] | 1 288 |
+| RTE J-1 | 1 025 | 1 366 | 1 428 | 1 273 |
+
+**Suite** : passer min_child_samples à 800 dans PARAMS pour la météo prévue (en attente de l'accord de Mohamed).
+
+## 2026-12-15 : min_child_samples = 800 adopté dans PARAMS
+
+**Objectif** : adopter le réglage min_800, retenu en météo prévue sur 3 ans et 4 graines.
+
+**Ce qui a été fait** :
+- `train_lightgbm.py` : `min_child_samples` passe de 400 à 800 dans PARAMS, avec un commentaire qui renvoie à `reglage_meteo_prevue.py`.
+- Relance du modèle officiel `METEO=tigge`. Les figures `lightgbm_tigge_*` sont mises à jour.
+
+**Résultat** : le modèle officiel en météo prévue gagne 22 MW de MAE sur 2024 (808 -> 786 MW) et s'arrête plus tôt (1 749 -> 1 394 arbres).
+
+**Chiffres** (validation 2024, 8 783 h) :
+
+| | MAE | RMSE | MAPE | Biais |
+|---|---|---|---|---|
+| LightGBM (TIGGE, min_800) | 786 | 1 022 | 1,57 % | −253 |
+| Même modèle, météo mesurée | 806 | 1 048 | 1,60 % | −352 |
+| RTE J-1 | 1 428 | 1 766 | 2,86 % | −1 146 |
+
+- SHAP par famille : calendrier 32,2, passé de la conso 31,2, météo 26,6, événements 10,1.
+
+**Suite** :
+- Le mode météo mesurée utilise aussi PARAMS : ses chiffres officiels (figures `lightgbm_*`) n'ont pas été relancés.
+- Prévenir Maxou du changement de paramètre.
+
+## 2026-12-15 : comparaison 2024 refaite avec min_800, figures 24-25
+
+**Objectif** : remettre à jour les figures et le tableau de comparaison avec le nouveau réglage (min_child_samples 800).
+
+**Ce qui a été fait** :
+- `comparaison_annee_meteo.py` puis `figures_annee_meteo.py` relancés : figures 17 à 23 et `resultats/comparaison_annee_meteo_detail.md`.
+- Nouveau script `figure_reglage_meteo_prevue.py` : figure 24 (13 réglages, 3 plis) et figure 25 (stabilité selon 4 graines).
+
+**Résultat** :
+- Le nouveau réglage améliore les trois montages. Le gain le plus net est en hiver et par froid (T + TIGGE : 1 072 -> 1 008 MW en hiver, 1 084 -> 976 MW par froid).
+- T + Open-Meteo atteint une erreur maximale de 15,5 GW, causée par le rayonnement nocturne aberrant d'Open-Meteo dans Neon.
+
+**Chiffres** (MAE en MW, toute l'année 2024, 8 783 h) :
+
+| | MAE | RMSE | P95 | Max | h > 2 GW |
+|---|---|---|---|---|---|
+| T + TIGGE | 786 | 1 022 | 2 073 | 4 962 | 491 |
+| M + Open-Meteo | 773 | 1 019 | 2 105 | 5 126 | 519 |
+| T + Open-Meteo | 851 | 1 125 | 2 269 | 15 492 | 694 |
+| RTE J-1 | 1 428 | 1 766 | 3 352 | 8 170 | 2 238 |
+
+## 2026-12-15 : tableau final 2024, nouveau modèle / ancien modèle / RTE
+
+**Objectif** : comparer MAE, RMSE, MAPE et norme infinie du nouveau modèle, de l'ancien modèle et de RTE J-1, sur les mêmes heures.
+
+**Ce qui a été fait** :
+- `tableau_nouveau_ancien.py` : l'ancien modèle (min_child_samples 400, entraîné en mesurée, arrêt sur 2024 en mesurée) est réentraîné, car ses prédictions n'avaient pas été enregistrées. Avec la graine 42, c'est le même modèle.
+- Toute l'année 2024, 8 783 h. Sortie : `resultats/tableau_nouveau_ancien.csv`.
+
+**Chiffres** (MW) :
+
+| Modèle | MAE | RMSE | MAPE | Norme infinie |
+|---|---|---|---|---|
+| Nouveau (min 800), TIGGE | 786 | 1 022 | 1,57 % | 4 962 |
+| Ancien (min 400), mesurée | 729 | 941 | 1,45 % | 4 860 |
+| Ancien (min 400), Open-Meteo | 789 | 1 038 | 1,56 % | 5 249 |
+| RTE J-1 | 1 428 | 1 766 | 2,86 % | 8 170 |
+
+**Résultat** :
+- En météo prévue, le nouveau modèle et l'ancien se valent (786 contre 789 MW).
+- Le nouveau a un RMSE plus bas (1 022 contre 1 038) et une erreur maximale plus faible (4,96 contre 5,25 GW).
+
+## 2026-12-15 : nouveau modèle noté aussi en Open-Meteo et en météo mesurée
+
+**Objectif** : comparer le nouveau modèle (min 800, train TIGGE) et l'ancien (min 400, train mesurée) avec les mêmes météos d'entrée.
+
+**Ce qui a été fait** : `tableau_nouveau_ancien.py` réentraîne le nouveau modèle (contrôle : même MAE TIGGE 785,5) et le note en Open-Meteo et en mesurée. Mêmes 8 783 h de 2024.
+
+**Résultat / Chiffres** (MAE / RMSE / MAPE / max) :
+- Nouveau + TIGGE : 786 / 1 022 / 1,57 % / 4 962
+- Nouveau + Open-Meteo : 851 / 1 125 / 1,69 % / 15 492 (23/10 3 h)
+- Nouveau + mesurée : 806 / 1 048 / 1,60 % / 4 992
+- Ancien + Open-Meteo : 789 / 1 038 / 1,56 % / 5 249
+- Ancien + mesurée : 729 / 941 / 1,45 % / 4 860
+- RTE J-1 : 1 428 / 1 766 / 2,86 % / 8 170
+- L'erreur de 15,5 GW vient d'un rayonnement Open-Meteo de 747 W/m² le 23/10 à 3 h UTC (donnée fausse, nuit).
+
+**Suite** : corriger ou filtrer ce rayonnement de nuit dans Open-Meteo.
+
+## 2026-12-15 : diaporama « LightGBM en météo prévue, ancien et nouveau modèle »
+
+**Objectif** : présenter les résultats du nouveau modèle (météo prévue, min_child_samples 800) face à l'ancien et à RTE.
+
+**Ce qui a été fait** :
+- `Présentation/lightgbm_meteo_prevue/` : 17 diapos Beamer, style bleu du projet.
+- Contenu : synthèse, changements de paramètres, données de météo prévue, tableau MAE / RMSE / MAPE / norme infinie, erreur par mois, grosses erreurs, choix des paramètres (validation glissante, 4 graines), cas 2022, détail par période, limites.
+- `tableau_nouveau_ancien.py` enregistre les prédictions et trace les figures 26 (MAE par mois) et 27 (queue des erreurs).
+
+**Résultat** :
+- Grandes erreurs : 491 h au-dessus de 2 GW pour le nouveau modèle, 551 pour l'ancien en Open-Meteo, 2 238 pour RTE.
+- Par grand froid (< 3 °C) : 976 MW pour le nouveau, 1 147 pour l'ancien en Open-Meteo.
+- Par mois : le nouveau est devant en janvier (−245 MW), février, avril, septembre et novembre ; l'ancien est devant en mars, mai, juillet, août, octobre et décembre (juin à égalité).
+
+## 2026-12-16 : LightGBM régional en météo prévue
+
+**Objectif** : prévoir la conso des 12 régions en météo prévue (même logique que METEO=tigge) et comparer la somme au modèle national et à RTE J-1.
+
+**Ce qui a été fait** :
+- `lightgbm_regional_meteo_prevue.py`. Cible : conso régionale RTE. Variables : celles de `train_lightgbm.preparer`. Météo : mesurée régionale jusqu'en 2021 (trous comblés par la moyenne des autres régions, la Normandie n'a pas de rayonnement avant 2022), puis TIGGE régional 2022-2024 (5 parts), trous comblés par Open-Meteo en 2024 et par la mesurée avant.
+- Deux architectures testées : un modèle global (région catégorielle, cible divisée par la conso moyenne 2013-2021 de la région) et un modèle par région.
+- `reglage_regional_meteo_prevue.py` : validation glissante sur 3 plis (2022, 2023, 2024). Grille : min 400/800/1600 × feuilles 31/63 × linéaire oui/non, graine 42, puis les 3 meilleurs réglages avec 3 graines.
+- Gaussianité des erreurs 2024 (`stats_gauss`), puis arbres normaux / linéaires / moyenne des deux.
+- 2025 n'est jamais lue. prevision_j1_mw sert uniquement à comparer.
+
+**Résultat** : Marche. Le modèle par région bat le modèle national en 2024.
+
+**Chiffres** (validation 2024, 8 783 h, météo prévue) :
+- MAE en MW : somme des modèles par région 745 (RMSE 978, MAPE 1,47 %, pire heure 4 680) ; modèle global 785 ; national T 786 ; RTE 1 428.
+- Le modèle global est meilleur région par région mais moins bon une fois sommé : ses erreurs vont dans le même sens d'une région à l'autre.
+- Validation glissante, moyenne de 3 graines (2022 / 2023 / 2024 / moyenne) :
+  - lin_m800_f31 : 1 627 / 900 / 744 / 1 091. C'est le meilleur réglage, et ce sont les PARAMS actuels : on les garde.
+  - lin_m800_f63 : 1 093.
+  - lin_m400_f31 : 1 099.
+  - Avec min 1600, 2023 se dégrade (1 225).
+  - Les arbres normaux font moins bien chaque année.
+- Gaussianité de la somme : kurtosis 1,28 ; Jarque-Bera 648 (p ≈ 0) ; 8 h au-delà de 4σ contre 0,56 attendue pour une loi normale.
+  - Le national donne 1,35 et 13 h, RTE 0,79 et 8 h.
+  - Régions à queues lourdes : HDF 80, ARA 35, NOR 29. Cela vient en partie d'un transfert de conso entre régions dans les données RTE le 13/04/2024 (HDF +3 GW, ARA −3 GW, somme inchangée).
+- Normaux / linéaires / moyenne des deux, MAE en MW :
+  - 2022 : 1 674 / 1 633 / 1 650 ;
+  - 2023 : 930 pour les linéaires, 924 pour la moyenne ;
+  - 2024 : 791 / 745 / 763.
+  - Sur les pics de 2024 (> 75 GW) : linéaires 1 066, normaux 1 512.
+  - La moyenne n'apporte rien de net.
+
+**Suite** : enregistrer les prédictions régionales pour Maxime, signaler l'anomalie du 13/04/2024, test 2025 quand TIGGE 2025 sera là.

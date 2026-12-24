@@ -1,0 +1,86 @@
+% Projet POWER : LightGBM en météo prévue, ancien et nouveau modèle (15/12/2026)
+% Compiler avec tectonic. Figures : ../../figures/ ; chiffres : journal/momo.md (15/12/2026)
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\tikzset{invisible/.style={opacity=0},
+  visible on/.style={alt={#1{}{invisible}}},
+  alt/.code args={<#1>#2#3}{\alt<#1>{\pgfkeysalso{#2}}{\pgfkeysalso{#3}}}}
+
+% ---------- Couleurs du projet ----------
+\definecolor{bleuPOWER}{RGB}{51,51,170}
+\definecolor{grisBande}{RGB}{140,140,140}
+\definecolor{grisTexte}{RGB}{90,90,100}
+\definecolor{orangeRTE}{RGB}{217,105,43}
+\definecolor{vertBon}{RGB}{40,120,60}
+\definecolor{rougeMal}{RGB}{190,40,40}
+\definecolor{fondCarte}{RGB}{238,238,248}
+\definecolor{grisClair}{RGB}{205,205,215}
+
+% ---------- Style : bandeau gris, titre sur fond bleu, numéro en haut à droite ----------
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=bleuPOWER}
+\setbeamerfont{frametitle}{size=\Large}
+\setbeamertemplate{itemize item}{\color{bleuPOWER}$\blacksquare$}
+\setbeamertemplate{itemize subitem}{\color{bleuPOWER}--}
+\setbeamercovered{invisible}
+\hyphenpenalty=10000
+\sloppy
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{-0.2ex}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[grisBande] (current page.north west) rectangle ([yshift=-0.55cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.55cm,xshift=0.3cm]current page.north west)
+                     rectangle ([yshift=-1.55cm,xshift=-1.6cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.75cm,xshift=-1.25cm]current page.north east)
+                     rectangle ([yshift=-0.95cm,xshift=-1.05cm]current page.north east);
+    \node[anchor=west,text=white,font=\Large] at ([yshift=-1.05cm,xshift=0.7cm]current page.north west)
+         {\insertframetitle};
+    \node[text=bleuPOWER,font=\small] at ([yshift=-1.3cm,xshift=-0.75cm]current page.north east)
+         {\insertframenumber};
+  \end{tikzpicture}%
+  \vspace*{1.25cm}%
+}
+
+\setbeamercolor{block title}{bg=bleuPOWER,fg=white}
+\setbeamercolor{block body}{bg=fondCarte,fg=black}
+\setbeamercolor{block title alerted}{bg=orangeRTE,fg=white}
+\setbeamercolor{block body alerted}{bg=orangeRTE!10,fg=black}
+
+\newcommand{\source}[1]{\par\vfill{\scriptsize\color{grisTexte}#1}}
+\newcommand{\bon}[1]{{\color{vertBon}\textbf{#1}}}
+\newcommand{\mal}[1]{{\color{rougeMal}\textbf{#1}}}
+\newcommand{\rte}[1]{{\color{orangeRTE}\textbf{#1}}}
+% grand chiffre avec son libellé : valeur, libellé, comparaison RTE
+\newcommand{\chiffre}[3]{%
+  \begin{tikzpicture}
+    \node[fill=fondCarte,rounded corners=3pt,minimum width=3.9cm,minimum height=1.55cm] (c) {};
+    \node[font=\LARGE\bfseries,text=bleuPOWER] at ([yshift=0.33cm]c.center) {#1};
+    \node[font=\scriptsize] at ([yshift=-0.17cm]c.center) {#2};
+    \node[font=\scriptsize,text=orangeRTE] at ([yshift=-0.5cm]c.center) {#3};
+  \end{tikzpicture}}
+
+\graphicspath{{../../figures/}}
+
+\newcommand{\intercalaire}[2]{%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \fill[bleuPOWER] ([yshift=-3.3cm]current page.north west) rectangle ([yshift=-5.9cm]current page.north east);
+      \node[anchor=west,text=white,font=\LARGE\bfseries] at ([yshift=-4.25cm,xshift=1cm]current page.north west) {#1};
+      \node[anchor=west,text=white,font=\large] at ([yshift=-5.1cm,xshift=1cm]current page.north west) {#2};
+    \end{tikzpicture}
+  \end{frame}}
+\newcommand{\nouv}[1]{{\leavevmode\color{bleuPOWER}\textbf{#1}}}

@@ -1,0 +1,308 @@
+\input{entete.tex}
+\begin{document}
+
+% =====================================================================
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[bleuPOWER] ([yshift=-1.4cm]current page.north west) rectangle ([yshift=-5.2cm]current page.north east);
+    \node[anchor=west,text=white,font=\huge\bfseries] at ([yshift=-2.7cm,xshift=1cm]current page.north west)
+         {LightGBM en météo prévue};
+    \node[anchor=west,text=white,font=\large] at ([yshift=-3.7cm,xshift=1cm]current page.north west)
+         {Ancien et nouveau modèle : données, paramètres, résultats};
+    \node[anchor=west,text=grisTexte,font=\normalsize] at ([yshift=-6.2cm,xshift=1cm]current page.north west)
+         {Projet POWER $\cdot$ prévision de la consommation électrique en France};
+    \node[anchor=west,text=grisTexte,font=\small] at ([yshift=-6.9cm,xshift=1cm]current page.north west)
+         {Mohamed $\cdot$ 15 décembre 2026};
+  \end{tikzpicture}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{En une diapo}
+  \centering
+  \chiffre{786 MW}{MAE 2024, nouveau modèle}{RTE J-1 : 1\,428 MW}\hspace{0.4em}
+  \chiffre{--45\,\%}{d'erreur moyenne}{par rapport à RTE}\hspace{0.4em}
+  \chiffre{4,96 GW}{plus grosse erreur}{RTE : 8,17 GW}
+
+  \vspace{1em}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \small
+      \begin{block}{Ce qui change}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item Le modèle \textbf{apprend sur la météo prévue}.
+          \item Il prédit avec la même source.
+          \item Feuilles d'au moins \textbf{800} heures (au lieu de 400).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \small
+      \begin{block}{Ce que ça donne}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item Même erreur moyenne que l'ancien en météo prévue.
+          \item \bon{Moins de grosses erreurs} : 491 heures $>$ 2\,GW contre 551.
+          \item Par grand froid ($<$ 3\,°C) : \bon{976} contre 1\,147\,MW.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+  \source{Validation 2024, 8\,783 heures. Test 2025 pas encore utilisé.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Ancien et nouveau modèle : ce qui change}
+  \centering
+  \small
+  \setlength{\tabcolsep}{8pt}
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{L{4.2cm}L{4.4cm}L{4.4cm}}
+    \toprule
+    & \textbf{Ancien modèle} & \nouv{Nouveau modèle} \\
+    \midrule
+    Météo d'entraînement & mesurée (2012-2023) & mesurée jusqu'en 2021, \nouv{prévue TIGGE 2022-2023} \\
+    Météo pour prédire 2024 & mesurée ou Open-Meteo & \nouv{prévue TIGGE} \\
+    Lignes min. par feuille & 400 & \nouv{800} \\
+    Arbres (arrêt anticipé) & 1\,807 & \nouv{1\,394} \\
+    \midrule
+    \multicolumn{3}{l}{\color{grisTexte}Inchangé : arbres linéaires (pénalité 100), 31 feuilles, pas 0,05,} \\
+    \multicolumn{3}{l}{\color{grisTexte}80\,\% des lignes et 60\,\% des variables par arbre, mêmes 32 variables.} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.5em}
+  \begin{block}{Pourquoi apprendre sur la météo prévue ?}
+    En vrai, la veille, on n'a que la prévision. Le modèle doit voir ses erreurs pendant l'entraînement.
+  \end{block}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Les données de météo prévue}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \small
+      \begin{block}{TIGGE (ECMWF), parts de l'équipe}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item Run 00\,h UTC de la veille, échéances 24-48\,h.
+          \item Février 2022 $\rightarrow$ décembre 2024.
+          \item Trous : 01/2022, 08/2022, 01/2023, 05/2024.
+          \item \mal{0,6\,°C plus froid} que la mesure, chaque année.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \small
+      \begin{block}{Open-Meteo (table Neon)}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item Prévision de la veille.
+          \item 19/01/2024 $\rightarrow$ 2025 (rien avant).
+          \item Presque sans biais ($-0,1$\,°C).
+          \item \mal{4 rayonnements aberrants la nuit} (jusqu'à 747\,W/m²).
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+
+  \vspace{0.8em}
+  \small
+  \textbf{Trous comblés, aucune heure retirée :}
+  mai 2024 par Open-Meteo ; 2022-2023 par la météo mesurée (aucune autre prévision n'existe).
+  \source{Écart de température sur 2022-2024 : TIGGE $-$ mesurée $= -0,62$ / $-0,65$ / $-0,61$\,°C.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Résultat principal : toute l'année 2024}
+  \centering
+  \small
+  \setlength{\tabcolsep}{9pt}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabular}{lrrrr}
+    \toprule
+    2024, 8\,783 heures & MAE & RMSE & MAPE & Norme infinie \\
+    \midrule
+    \nouv{Nouveau modèle}, météo prévue TIGGE & \nouv{786} & \bon{1\,022} & 1,57\,\% & \bon{4\,962} \\
+    Ancien modèle, météo prévue Open-Meteo & 789 & 1\,038 & 1,56\,\% & 5\,249 \\
+    \rte{RTE J-1} & \rte{1\,428} & \rte{1\,766} & \rte{2,86\,\%} & \rte{8\,170} \\
+    \midrule
+    {\color{grisTexte}Ancien modèle, météo mesurée (optimiste)} & {\color{grisTexte}729} & {\color{grisTexte}941} & {\color{grisTexte}1,45\,\%} & {\color{grisTexte}4\,860} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.3em}
+  {\scriptsize\color{grisTexte} en MW ; norme infinie = plus grosse erreur de l'année}
+
+  \vspace{0.9em}
+  \begin{itemize}\setlength{\itemsep}{0.3em}
+    \item En météo prévue, \textbf{même erreur moyenne} : 786 contre 789\,MW.
+    \item Le nouveau \bon{rate moins gros} : RMSE et erreur maximale plus faibles.
+    \item Par grand froid ($<$ 3\,°C) : \bon{976} contre 1\,147\,MW.
+    \item La météo mesurée n'existe pas la veille : 729\,MW n'est qu'un plafond.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Erreur par mois : nouveau, ancien, RTE}
+  \centering
+  \includegraphics[width=0.92\textwidth]{lightgbm_26_nouveau_ancien_mois.png}
+  \source{Nouveau devant en janvier ($-245$ MW), février, avril, septembre, novembre ; ancien devant en mars, mai, été, octobre, décembre.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Les grosses erreurs}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{lightgbm_27_nouveau_ancien_queue.png}
+    \end{column}
+    \begin{column}{0.37\textwidth}
+      \small
+      Part des heures où l'erreur dépasse un seuil (échelle log).
+
+      \vspace{0.6em}
+      \begin{itemize}\setlength{\itemsep}{0.3em}
+        \item Heures ratées de plus de 2\,GW : \nouv{491} (nouveau), 551 (ancien), \rte{2\,238} (RTE).
+        \item Erreur max : \nouv{4,96} contre 5,25\,GW (ancien) et \rte{8,17\,GW}.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\intercalaire{Choix des paramètres}{Recherche en météo prévue, validation glissante sur 3 ans}
+
+% =====================================================================
+\begin{frame}{Méthode : validation glissante en météo prévue}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{block}{Trois plis, dans l'ordre du temps}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item entraînement $\leq$ 2021, validation 2022
+          \item entraînement $\leq$ 2022, validation 2023
+          \item entraînement $\leq$ 2023, validation 2024
+        \end{itemize}
+      \end{block}
+      \vspace{0.4em}
+      Arrêt anticipé sur l'année validée. 2025 jamais utilisée.
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \small
+      \begin{block}{Règle}
+        On garde un réglage s'il améliore \textbf{la moyenne des 3 ans}.
+      \end{block}
+      \vspace{0.4em}
+      \begin{enumerate}\setlength{\itemsep}{0.2em}
+        \item 13 réglages, une graine.
+        \item Les 4 meilleurs, 4 graines.
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+  \source{Les anciens paramètres avaient été choisis le 24/11 de la même façon, mais en météo mesurée.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{13 réglages testés}
+  \centering
+  \includegraphics[width=0.82\textwidth]{lightgbm_24_reglage_meteo_prevue.png}
+  \source{Avec une seule graine, « lambda\_30 » semblait gagner. Il fallait vérifier.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Vérification avec 4 graines : min 800 gagne}
+  \centering
+  \includegraphics[width=0.9\textwidth]{lightgbm_25_reglage_graines.png}
+  \source{lambda\_30 avait gagné par chance (894 MW en 2023 avec une graine, 946 à 1\,216 avec les autres).}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Validation glissante : anciens et nouveaux paramètres}
+  \centering
+  \small
+  \setlength{\tabcolsep}{9pt}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabular}{lrrrr}
+    \toprule
+    MAE (MW), météo prévue, 4 graines & 2022 & 2023 & 2024 & Moyenne \\
+    \midrule
+    \nouv{Nouveaux paramètres (min 800)} & 1\,895 & \bon{965} & \bon{794} & \bon{1\,218} \\
+    Anciens paramètres (min 400) & 1\,877 & 1\,169 & 819 & 1\,288 \\
+    \rte{RTE J-1} & \rte{1\,025} & \rte{1\,366} & \rte{1\,428} & \rte{1\,273} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  \begin{itemize}\setlength{\itemsep}{0.3em}
+    \item 2024 : gagne avec \textbf{chacune} des 4 graines.
+    \item 2023 : $-200$\,MW en moyenne, et beaucoup moins dispersé.
+    \item Des feuilles plus grosses suivent moins le bruit de la prévision.
+    \item \mal{2022 : aucun réglage ne bat RTE.}
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Pourquoi 2022 reste mauvais}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{block}{Le modèle surestime de 1,5 GW}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item Crise de l'énergie : sobriété jamais vue avant.
+          \item Aucune météo prévue avant février 2022.
+          \item Il apprend sur la mesure, puis reçoit TIGGE, 0,6\,°C plus froid : plus de chauffage prévu.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \small
+      \begin{block}{En 2027, ce problème n'existe plus}
+        Le modèle aura des années de prévisions pour apprendre.
+        Il compensera seul le biais de TIGGE.
+      \end{block}
+      \vspace{0.4em}
+      Le pli 2022 est une limite de notre historique.
+    \end{column}
+  \end{columns}
+  \source{En météo mesurée, le même pli surestimait déjà 2022 de 0,8 GW.}
+\end{frame}
+
+\intercalaire{Détail 2024}{Toutes les variantes, par période}
+
+% =====================================================================
+\begin{frame}{Par période : nouveaux paramètres}
+  \centering
+  \includegraphics[width=0.95\textwidth]{lightgbm_23_annee_meteo_tableau.png}
+  \source{T = entraîné en météo prévue (TIGGE) ; M = entraîné en mesurée. Tous en nouveaux paramètres.}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Deux semaines types, nouveau modèle}
+  \centering
+  \includegraphics[height=0.8\textheight]{lightgbm_tigge_01_semaines.png}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Limites et suite}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \small
+      \begin{alertblock}{Limites}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item Validation 2024 aussi utilisée pour l'arrêt anticipé.
+          \item TIGGE s'arrête au 01/01/2025.
+          \item Rayonnements aberrants dans \texttt{meteo\_prevue} (Neon).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \small
+      \begin{block}{Suite}
+        \begin{itemize}\setlength{\itemsep}{0.2em}
+          \item Télécharger TIGGE 2025 pour le test final.
+          \item Corriger les rayonnements de nuit dans Neon (Maxime).
+          \item Comparer avec CatBoost et XGBoost sur les mêmes heures.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+  \source{Lancer le modèle : \texttt{METEO=tigge python train\_lightgbm.py}}
+\end{frame}
+
+\end{document}

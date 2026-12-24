@@ -1,0 +1,63 @@
+% LightGBM avec la météo prévue la veille : validation 2024 (une diapo)
+% Chiffres : resultats/tableau_nouveau_ancien.csv (tableau_nouveau_ancien.py)
+\input{entete.tex}
+\renewcommand{\arraystretch}{0.92}
+\begin{document}
+\begin{frame}{LightGBM avec la météo prévue la veille : validation 2024}
+  {\small\color{grisTexte}Entraîné sur 2012-2023, noté sur 2024 avec la météo prévue la veille.}
+
+  \vspace{-0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      {\color{bleuPOWER}\textbf{Validation 2024 (8\,783 heures)}}\\[-0.4em]
+      {\color{bleuPOWER}\rule{\linewidth}{0.4pt}}\\[0.2em]
+      \footnotesize
+      \begin{tabular}{l c c c}
+        \toprule
+        & \shortstack{Ancien\\ \scriptsize Open-Meteo}
+        & \shortstack{\textbf{Nouveau}\\ \scriptsize\textbf{TIGGE}}
+        & \shortstack{RTE\\ \scriptsize veille} \\
+        \midrule
+        MAPE       & 1,56\,\% & {\color{bleuPOWER}\textbf{1,57\,\%}} & 2,86\,\% \\
+        MAE        & 0,79 GW & \textbf{0,79 GW} & 1,43 GW \\
+        RMSE       & 1,04 GW & \textbf{1,02 GW} & 1,77 GW \\
+        Pire heure & 5,2 GW  & \textbf{5,0 GW}  & 8,2 GW \\
+        Pire jour  & 2,5 GW  & \textbf{2,8 GW}  & 5,0 GW \\
+        Biais      & $-$0,15 GW & \textbf{$-$0,25 GW} & $-$1,15 GW \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{0.1em}
+      {\color{bleuPOWER}\textbf{Paramètres modifiés}}\\
+      \scriptsize
+      \begin{tabular}{l c c}
+        \toprule
+        & Ancien & \textbf{Nouveau} \\
+        \midrule
+        Météo train 2022-23 & mesurée & \textbf{prévue TIGGE} \\
+        Arrêt anticipé sur 2024 & mesurée & \textbf{prévue TIGGE} \\
+        Min. lignes / feuille & 400 & \textbf{800} \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      {\color{bleuPOWER}\textbf{Ce qu'on retient}}\\[-0.4em]
+      {\color{bleuPOWER}\rule{\linewidth}{0.4pt}}\\[0.3em]
+      {\color{bleuPOWER}\Large\textbf{1,57\,\% contre 2,86\,\%}}\\
+      {\scriptsize\color{grisTexte}nouveau modèle contre RTE}\\[0.4em]
+      {\color{bleuPOWER}\Large\textbf{$-$45\,\%}}\\
+      {\scriptsize\color{grisTexte}d'erreur moyenne par rapport à RTE}\\[0.3em]
+      \scriptsize
+      -- Même MAE que l'ancien, moins de grosses erreurs.\\
+      -- Pire jour : 27/01/2024, un peu moins bon.\\
+      -- Inchangés : 31 feuilles, pas 0,05, 60\,\% des variables, arbres linéaires.
+    \end{column}
+  \end{columns}
+
+  \vspace{-0.6em}
+  \begin{block}{À retenir}
+    Avec la météo prévue, LightGBM bat RTE sur tous les indicateurs en 2024.\\
+    {\tiny\color{grisTexte}Ancien = entraîné en météo mesurée, noté avec Open-Meteo. Nouveau = entraîné et noté avec TIGGE (ECMWF). Biais = prévu $-$ réel.}
+  \end{block}
+\end{frame}
+\end{document}

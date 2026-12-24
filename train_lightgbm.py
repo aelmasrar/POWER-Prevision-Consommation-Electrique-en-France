@@ -78,8 +78,12 @@ PREFIXE = {"prevue": "lightgbm_prevue",
 # Puis arbres linéaires (une petite régression dans chaque feuille), pénalité
 # linear_lambda 100 : gagne les trois années (MAE moyenne 1 020 -> 984 MW) et
 # surtout les pics > 75 GW, que des arbres simples ne savent pas dépasser.
+# 15/12/2026, en météo PRÉVUE (reglage_meteo_prevue.py, 3 plis, 4 graines) :
+# 800 lignes minimum par feuille au lieu de 400. MAE moyenne 1 288 -> 1 218 MW,
+# gagne 2023 et 2024 avec toutes les graines ; les feuilles plus grosses
+# suivent moins le bruit de la prévision météo.
 PARAMS = dict(n_estimators=8000, learning_rate=0.05, num_leaves=31,
-              min_child_samples=400, subsample=0.8, subsample_freq=1,
+              min_child_samples=800, subsample=0.8, subsample_freq=1,
               colsample_bytree=0.6, linear_tree=True, linear_lambda=100.0,
               random_state=42, verbose=-1)
 
