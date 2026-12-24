@@ -8,3 +8,4 @@ __pycache__/
 poubelle/donnees/
 catboost_info/
 .firebase/
+/resultats/reglage_regional_predictions/
