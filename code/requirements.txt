@@ -4,3 +4,10 @@ requests
 numpy
 psycopg[binary]
 catboost
+lightgbm
+scikit-learn
+scipy
+matplotlib
+sqlalchemy
+psycopg2-binary
+python-dotenv

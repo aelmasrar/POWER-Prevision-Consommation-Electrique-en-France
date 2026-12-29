@@ -83,3 +83,18 @@
 ## 2026-12-15 : mise à jour du dépôt
 
 - **Ce qui a été fait** : ajout de v7 et de ses résultats légers (CSV), de g15, des scripts de base 05 (France + 12 régions par défaut), 06, 07, 08a, 08b, 12, de `schema_power.sql` à jour, de `catboost` dans `code/requirements.txt`, et des scripts modifiés le 09/12 (2025 cachée). Toujours sans `.cbm` ni `.parquet`.
+
+## 2026-12-28 : CatBoost v8, selon les consignes communes du 25/12
+
+- **Objectif** : noter CatBoost exactement comme LightGBM (`journal/consignes_comparaison_equipe.md`, `protocole_commun.md`).
+- **Ce qui a été fait** : `code/modeles/catboost_v8_consignes_communes.py` importe la préparation de `train_lightgbm.py` (33 variables, TIGGE + Open-Meteo, entraînement ≤ 2023) ; `saison` et `nom_ferie` en `cat_features`. Réglage par validation emboîtée (§ 6), 6 réglages : `depth` 6, `l2_leaf_reg` 3, pas 0,05, retenu avec 3 graines (`catboost_v8_reglage.py`). LightGBM relancé de la même façon (`comparaison_v8_catboost_lightgbm.py`). 2025 non lue.
+- **Résultat** : Marche. Sur 2024, CatBoost et LightGBM sont à égalité. Sur la moyenne des 3 ans, aucun ne bat RTE en MAE.
+- **Chiffres** : 2024, 8 783 h, arrêt anticipé sur 2024 (§ 2) : CatBoost MAE 795 MW, RMSE 1 039, MAPE 1,58 % ; LightGBM 786 / 1 022 / 1,57 % ; RTE 1 428 / 1 766 / 2,86 %. Écart +10 MW, IC 95 % [−36 ; +57], Diebold-Mariano p = 0,68. Moyenne des deux modèles : 753 MW, 1,50 % (p = 0,008 contre LightGBM). Validation emboîtée, MAE 2022 / 2023 / 2024 / moyenne : CatBoost 1 636 / 1 401 / 816 / 1 285 ; LightGBM 1 935 / 1 109 / 797 / 1 280 ; RTE 1 025 / 1 366 / 1 428 / 1 273.
+- **Fichiers** : prédictions au format commun dans `resultats/comparaison/catboost_predictions_2024.parquet` (graine 42) ; tableaux dans `code/modeles/resultats/v8_consignes/`.
+- **Points à trancher ensemble** : le § 2 (arrêt anticipé sur 2024, puis note sur 2024) contredit le § 6 ; le texte dit erreur = réel − prévision alors que `scores()` calcule l'inverse ; MAE dans les consignes, RMSE dans le protocole v2 ; `pont` et `est_pont` sont identiques.
+- **Suite** : ajouter le fichier XGBoost au même format, et récupérer TIGGE 2025 avant le test final.
+
+## 2026-12-29 : journal détaillé ajouté pour le rapport
+
+- **Ce qui a été fait** : ajout de `rapport/journal-essais-et-problemes.md`, le journal détaillé de la base de données et de CatBoost depuis fin octobre (essais, chiffres, problèmes, solutions), pour écrire le rapport. Ajout des paquets nécessaires dans `code/requirements.txt`.
+- **À savoir** : les essais v0 à v5 y donnent des scores 2025 et souvent la météo mesurée. Pour les résultats du rapport, prendre v8.
