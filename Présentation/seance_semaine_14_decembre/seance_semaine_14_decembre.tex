@@ -1,0 +1,324 @@
+% Projet POWER : point d'avancement, semaine du 7 décembre 2026
+% Compiler avec tectonic. Figures : ../../figures/ ; diapos des collègues : equipe/
+% Gantt : gantt.tex, généré par gantt_vacances.py (dates : ../copil/generateur/dates_planning.py)
+% Chiffres : journal/momo.md (29/11, 06/12, 08/12) ; diapos de Maxime (régions, ponts), d'Amine (XGBoost) et de Hugo (régional)
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\tikzset{invisible/.style={opacity=0},
+  visible on/.style={alt={#1{}{invisible}}},
+  alt/.code args={<#1>#2#3}{\alt<#1>{\pgfkeysalso{#2}}{\pgfkeysalso{#3}}}}
+
+% ---------- Couleurs du projet ----------
+\definecolor{bleuPOWER}{RGB}{51,51,170}
+\definecolor{grisBande}{RGB}{140,140,140}
+\definecolor{grisTexte}{RGB}{90,90,100}
+\definecolor{orangeRTE}{RGB}{217,105,43}
+\definecolor{vertBon}{RGB}{40,120,60}
+\definecolor{rougeMal}{RGB}{190,40,40}
+\definecolor{fondCarte}{RGB}{238,238,248}
+\definecolor{grisClair}{RGB}{205,205,215}
+
+% ---------- Style : bandeau gris, titre sur fond bleu, numéro en haut à droite ----------
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=bleuPOWER}
+\setbeamerfont{frametitle}{size=\Large}
+\setbeamertemplate{itemize item}{\color{bleuPOWER}$\blacksquare$}
+\setbeamertemplate{itemize subitem}{\color{bleuPOWER}--}
+\setbeamercovered{invisible}
+\hyphenpenalty=10000
+\sloppy
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{-0.2ex}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[grisBande] (current page.north west) rectangle ([yshift=-0.55cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.55cm,xshift=0.3cm]current page.north west)
+                     rectangle ([yshift=-1.55cm,xshift=-1.6cm]current page.north east);
+    \fill[bleuPOWER] ([yshift=-0.75cm,xshift=-1.25cm]current page.north east)
+                     rectangle ([yshift=-0.95cm,xshift=-1.05cm]current page.north east);
+    \node[anchor=west,text=white,font=\Large] at ([yshift=-1.05cm,xshift=0.7cm]current page.north west)
+         {\insertframetitle};
+    \node[text=bleuPOWER,font=\small] at ([yshift=-1.3cm,xshift=-0.75cm]current page.north east)
+         {\insertframenumber};
+  \end{tikzpicture}%
+  \vspace*{1.25cm}%
+}
+
+\setbeamercolor{block title}{bg=bleuPOWER,fg=white}
+\setbeamercolor{block body}{bg=fondCarte,fg=black}
+\setbeamercolor{block title alerted}{bg=orangeRTE,fg=white}
+\setbeamercolor{block body alerted}{bg=orangeRTE!10,fg=black}
+
+\newcommand{\source}[1]{\par\vfill{\scriptsize\color{grisTexte}#1}}
+\newcommand{\bon}[1]{{\color{vertBon}\textbf{#1}}}
+\newcommand{\mal}[1]{{\color{rougeMal}\textbf{#1}}}
+\newcommand{\rte}[1]{{\color{orangeRTE}\textbf{#1}}}
+% grand chiffre avec son libellé : valeur, libellé, comparaison RTE
+\newcommand{\chiffre}[3]{%
+  \begin{tikzpicture}
+    \node[fill=fondCarte,rounded corners=3pt,minimum width=3.9cm,minimum height=1.55cm] (c) {};
+    \node[font=\LARGE\bfseries,text=bleuPOWER] at ([yshift=0.33cm]c.center) {#1};
+    \node[font=\scriptsize] at ([yshift=-0.17cm]c.center) {#2};
+    \node[font=\scriptsize,text=orangeRTE] at ([yshift=-0.5cm]c.center) {#3};
+  \end{tikzpicture}}
+
+\graphicspath{{../../figures/}}
+
+% ---------- Ajouts pour la séance ----------
+\definecolor{ganttFait}{RGB}{46,140,80}
+\definecolor{ganttCours}{RGB}{51,51,170}
+\definecolor{ganttVenir}{RGB}{205,205,215}
+\definecolor{ganttJalon}{RGB}{200,40,40}
+\definecolor{ganttBase}{RGB}{120,120,120}
+\definecolor{vacances}{RGB}{255,236,200}
+\definecolor{vacancesTexte}{RGB}{190,120,20}
+% état d'un problème : réglé, en partie, ouvert
+\newcommand{\regle}{\leavevmode{\color{vertBon}\textbf{réglé}}}
+\newcommand{\partiel}{\leavevmode{\color{orangeRTE}\textbf{en partie}}}
+\newcommand{\ouvert}{\leavevmode{\color{rougeMal}\textbf{ouvert}}}
+% boîtes du schéma du projet
+\tikzset{boite/.style={draw=bleuPOWER,fill=fondCarte,rounded corners=2pt,thick,
+  minimum width=2.7cm,minimum height=0.95cm,align=center,font=\scriptsize},
+  modele/.style={boite,fill=bleuPOWER!12},
+  fleche/.style={-{Stealth[length=2.2mm]},thick,bleuPOWER}}
+\newcommand{\qui}[1]{{\color{bleuPOWER}\bfseries #1}\\}
+% une page du PDF d'un collègue, en pleine page ; on masque son ancien numéro « n / N »
+\newcommand{\diapo}[2]{%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \node at (current page.center) {\includegraphics[page=#2,width=\paperwidth,height=\paperheight]{#1}};
+      \fill[white] (current page.south east) rectangle ++(-2.3,0.6);
+      \node[text=bleuPOWER,font=\small,anchor=south east] at ([xshift=-0.35cm,yshift=0.08cm]current page.south east) {\insertframenumber};
+    \end{tikzpicture}
+  \end{frame}}
+% intercalaire : qui présente
+\newcommand{\intercalaire}[2]{%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \fill[bleuPOWER] ([yshift=-3.3cm]current page.north west) rectangle ([yshift=-5.9cm]current page.north east);
+      \node[anchor=west,text=white,font=\LARGE\bfseries] at ([yshift=-4.25cm,xshift=1cm]current page.north west) {#1};
+      \node[anchor=west,text=white,font=\large] at ([yshift=-5.1cm,xshift=1cm]current page.north west) {#2};
+    \end{tikzpicture}
+  \end{frame}}
+\begin{document}
+
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[bleuPOWER] ([yshift=-1.4cm]current page.north west) rectangle ([yshift=-5.2cm]current page.north east);
+    \node[anchor=west,text=white,font=\huge\bfseries] at ([yshift=-2.7cm,xshift=1cm]current page.north west)
+         {Projet POWER : point d'avancement};
+    \node[anchor=west,text=white,font=\large] at ([yshift=-3.7cm,xshift=1cm]current page.north west)
+         {Les trois modèles en météo prévue la veille, face à RTE};
+    \node[anchor=west,text=grisTexte,font=\normalsize] at ([yshift=-6.2cm,xshift=1cm]current page.north west)
+         {Projet POWER $\cdot$ prévision de la consommation électrique en France};
+    \node[anchor=west,text=grisTexte,font=\small] at ([yshift=-6.9cm,xshift=1cm]current page.north west)
+         {Hugo, Amine, Maxime, Yassine, Mohamed $\cdot$ semaine du 14 décembre 2026};
+  \end{tikzpicture}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Le projet en un schéma}
+  \centering
+  \begin{tikzpicture}
+    \node[boite] (rte) at (0,1.8) {\textbf{RTE éCO2mix}\\conso + prévision J-1};
+    \node[boite] (mf) at (0,0.6) {\textbf{Météo-France}\\12 stations, mesurée};
+    \node[boite] (cal) at (0,-0.6) {\textbf{Calendrier}\\fériés, vacances, événements};
+    \node[boite,visible on=<4->] (om) at (0,-1.8) {\textbf{Open-Meteo, ECMWF}\\météo prévue la veille};
+    \node[font=\scriptsize\bfseries,text=bleuPOWER] at (0,2.75) {Sources};
+    \node[boite,minimum height=2.2cm,visible on=<2->] (base) at (3.6,0.6) {\textbf{Base PostgreSQL}\\(Neon)\\[0.3em]vue \texttt{v\_base\_modele}\\[0.3em]une ligne par heure\\2012-2025};
+    \node[font=\scriptsize,text=grisTexte,align=center,visible on=<2->] at (3.6,2.35) {\qui{Hugo}météo, événements};
+    \foreach \s in {rte,mf,cal} \draw[fleche,visible on=<2->] (\s.east) -- (base.west);
+    \node[modele,visible on=<3->] (lgb) at (7.2,1.8) {\qui{Mohamed}LightGBM};
+    \node[modele,visible on=<3->] (cat) at (7.2,0.6) {\qui{Maxime}CatBoost + incertitude};
+    \node[modele,visible on=<3->] (xgb) at (7.2,-0.6) {\qui{Amine, Yassine}XGBoost, AR 48 h};
+    \foreach \m in {lgb,cat,xgb} \draw[fleche,visible on=<3->] (base.east) -- (\m.west);
+    \node[draw=orangeRTE,dashed,rounded corners=3pt,inner sep=4pt,fit=(lgb)(cat)(xgb),visible on=<4->] (trois) {};
+    \draw[fleche,dashed,orangeRTE,visible on=<4->] (om.east) -| (trois.south);
+    \node[font=\scriptsize,text=orangeRTE,anchor=south,visible on=<4->] at (4.6,-1.75) {validation 2024 en météo prévue};
+    \node[boite,minimum height=2.2cm,visible on=<5->] (dash) at (10.8,0.6) {\qui{Amine}\textbf{Tableau de bord}\\Streamlit\\[0.3em]prédictions,\\fourchette};
+    \foreach \m in {lgb,cat,xgb} \draw[fleche,visible on=<5->] (\m.east) -- (dash.west);
+  \end{tikzpicture}
+
+  \vspace{0.8em}
+  \uncover<6->{\small Règles communes : validation sur 2022, 2023, 2024 ; test 2025 \textbf{une seule fois} ;
+  rien de connu moins de 48\,h avant ; comparaison à la \rte{prévision J-1 de RTE}.}
+\end{frame}
+
+\intercalaire{Mohamed}{LightGBM : météo prévue, erreurs gaussiennes ?, arbres normaux ou linéaires}
+\begin{frame}[shrink=5]{LightGBM avec la météo prévue la veille : validation 2024}
+  {\small\color{grisTexte}Entraîné sur 2012-2023, noté sur 2024 avec la météo prévue la veille.}
+
+  \vspace{-0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      {\color{bleuPOWER}\textbf{Validation 2024 (8\,783 heures)}}\\[-0.4em]
+      {\color{bleuPOWER}\rule{\linewidth}{0.4pt}}\\[0.2em]
+      \footnotesize
+      \begin{tabular}{l c c c}
+        \toprule
+        & \shortstack{Ancien\\ \scriptsize Open-Meteo}
+        & \shortstack{\textbf{Nouveau}\\ \scriptsize\textbf{TIGGE}}
+        & \shortstack{RTE\\ \scriptsize veille} \\
+        \midrule
+        MAPE       & 1,56\,\% & {\color{bleuPOWER}\textbf{1,57\,\%}} & 2,86\,\% \\
+        MAE        & 0,79 GW & \textbf{0,79 GW} & 1,43 GW \\
+        RMSE       & 1,04 GW & \textbf{1,02 GW} & 1,77 GW \\
+        Pire heure & 5,2 GW  & \textbf{5,0 GW}  & 8,2 GW \\
+        Pire jour  & 2,5 GW  & \textbf{2,8 GW}  & 5,0 GW \\
+        Biais      & $-$0,15 GW & \textbf{$-$0,25 GW} & $-$1,15 GW \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{0.1em}
+      {\color{bleuPOWER}\textbf{Paramètres modifiés}}\\
+      \scriptsize
+      \begin{tabular}{l c c}
+        \toprule
+        & Ancien & \textbf{Nouveau} \\
+        \midrule
+        Météo train 2022-23 & mesurée & \textbf{prévue TIGGE} \\
+        Arrêt anticipé sur 2024 & mesurée & \textbf{prévue TIGGE} \\
+        Min. lignes / feuille & 400 & \textbf{800} \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      {\color{bleuPOWER}\textbf{Ce qu'on retient}}\\[-0.4em]
+      {\color{bleuPOWER}\rule{\linewidth}{0.4pt}}\\[0.3em]
+      {\color{bleuPOWER}\Large\textbf{1,57\,\% contre 2,86\,\%}}\\
+      {\scriptsize\color{grisTexte}nouveau modèle contre RTE}\\[0.4em]
+      {\color{bleuPOWER}\Large\textbf{$-$45\,\%}}\\
+      {\scriptsize\color{grisTexte}d'erreur moyenne par rapport à RTE}\\[0.3em]
+      \scriptsize
+      -- Même MAE que l'ancien, moins de grosses erreurs.\\
+      -- Pire jour : 27/01/2024, un peu moins bon.\\
+      -- Inchangés : 31 feuilles, pas 0,05, 60\,\% des variables, arbres linéaires.
+    \end{column}
+  \end{columns}
+
+  \vspace{-0.6em}
+  \begin{block}{À retenir}
+    Avec la météo prévue, LightGBM bat RTE sur tous les indicateurs en 2024.\\
+    {\tiny\color{grisTexte}Ancien = entraîné en météo mesurée, noté avec Open-Meteo. Nouveau = entraîné et noté avec TIGGE (ECMWF). Biais = prévu $-$ réel.}
+  \end{block}
+\end{frame}
+
+\begin{frame}{Les erreurs sont-elles gaussiennes ?}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=\linewidth]{lightgbm_14_residus_gauss.png}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \small
+      \textbf{La question} : l'erreur suit-elle une loi normale (la courbe en cloche) ?\\[0.6em]
+      \textbf{Le test} : on compte les très grosses erreurs, au-delà de 4 écarts-types.\\[0.6em]
+      \begin{tabular}{l c}
+        \toprule
+        Erreurs $> 4\sigma$ en 2024 & \textbf{5 heures} \\
+        Si c'était gaussien & 0,5 heure \\
+        \bottomrule
+      \end{tabular}\\[0.8em]
+      \mal{Réponse : non.} Les grosses erreurs sont 10 fois plus fréquentes que prévu.
+    \end{column}
+  \end{columns}
+  \begin{block}{À retenir}
+    On ne peut pas se fier à une loi normale pour estimer le risque de grosse erreur.
+  \end{block}
+  \source{Test de Jarque-Bera rejeté (p $\approx$ 0). Erreurs 2024 en météo prévue, 8\,286 heures.}
+\end{frame}
+
+\begin{frame}{Arbres normaux ou linéaires ? Les deux}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \footnotesize
+      \begin{tabular}{l c c c}
+        \toprule
+        Règle (validation 2024) & MAE & Pire heure & Pics \\
+        \midrule
+        Arbres normaux seuls & 776 & 4\,775 & 1\,379 \\
+        Arbres linéaires seuls & 755 & 4\,748 & 1\,426 \\
+        \textbf{Moyenne des deux prédictions} & \textbf{750} & \textbf{4\,393} & 1\,402 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \small
+      \begin{itemize}\setlength{\itemsep}{0.4em}
+        \item \bon{La moyenne gagne} : à chaque heure, (prévision normale + prévision linéaire) / 2.
+        \item Les deux modèles ne se trompent pas aux mêmes heures : leurs erreurs se compensent.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \source{MAE et erreurs en MW. Pics = heures où la conso dépasse 75 GW. Modèles en arbres normaux / linéaires, réglage de la semaine.}
+\end{frame}
+
+% Maxime : CatBoost en météo prévue (diapo de Maxime, telle quelle)
+\intercalaire{Maxime}{CatBoost avec la météo prévue la veille}
+\diapo{equipe/maxime_catboost_meteo_prevue.pdf}{1}
+
+% Yassine : XGBoost hybride (diapo de Yassine, telle quelle)
+\intercalaire{Yassine}{XGBoost hybride (AR) avec la météo prévue la veille}
+\diapo{equipe/yassine_xgboost_hybride.pdf}{1}
+
+\input{amine.tex}
+
+% =====================================================================
+\begin{frame}{Les trois modèles face à RTE en météo prévue}
+  \centering
+  \small
+  \begin{tabular}{l c c c c}
+    \toprule
+    & \textbf{LightGBM} & \textbf{CatBoost} & \textbf{XGBoost} & \rte{RTE} \\
+    & nouveau & prévue corrigée & hybride & veille \\
+    \midrule
+    MAPE & 1,57\,\% & 1,66\,\% & \bon{1,54\,\%} & 2,86\,\% \\
+    MAE & 0,79 GW & 0,83 GW & \bon{0,76 GW} & 1,43 GW \\
+    RMSE & 1,02 GW & 1,08 GW & \bon{0,98 GW} & 1,77 GW \\
+    Heures notées & 8\,783 & 8\,779 & 8\,286 & \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  \begin{block}{À retenir}
+    Les trois modèles battent RTE d'environ 40 à 45\,\% en météo prévue.
+    Mais ils ne sont pas notés sur les mêmes heures : pas encore de classement.
+  \end{block}
+  \source{XGBoost exclut le 1\textsuperscript{er}-19 janvier (heures difficiles) : ses scores sont plus favorables.}
+\end{frame}
+
+% =====================================================================
+
+% =====================================================================
+\begin{frame}{À faire la semaine prochaine}
+  \begin{block}{Tous}
+    \begin{itemize}\setlength{\itemsep}{0.5em}
+      \item Une \textbf{même liste d'heures 2024} pour comparer les trois modèles.
+      \item Passer le \textbf{régional en météo prévue}.
+      \item Préparer le \textbf{test final 2025} (une seule fois).
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Le planning jusqu'à la soutenance}
+  \vspace*{-0.8em}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \input{gantt.tex}
+  \end{tikzpicture}
+\end{frame}
+
+\end{document}

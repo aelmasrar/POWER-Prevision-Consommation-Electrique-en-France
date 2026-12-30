@@ -1521,3 +1521,54 @@ Figure : `figures/lightgbm_17_annee_meteo_par_mois.png`.
   - La moyenne n'apporte rien de net.
 
 **Suite** : enregistrer les prédictions régionales pour Maxime, signaler l'anomalie du 13/04/2024, test 2025 quand TIGGE 2025 sera là.
+
+## 2026-12-25 : réglage LightGBM en validation emboîtée, erreur réel − prédiction
+
+**Objectif** : appliquer les remarques de l'équipe : arrêt anticipé sur l'année d'avant, pire heure comme garde-fou, convention d'erreur commune.
+
+**Ce qui a été fait** :
+- `train_lightgbm.scores()` : erreur = réel − prédiction (biais positif = sous-estimé) ; ajout de `erreur_max` (pire heure).
+- `reglage_meteo_prevue.py` en validation emboîtée : arrêt anticipé sur A−1 (train ≤ A−2), réentraînement ≤ A−1 avec ce nombre d'arbres, note sur A. Ajout de min_400 et min_1600. Une graine (42). Sortie `resultats/reglage_meteo_prevue_emboitee.csv`.
+- Heures notées : seulement celles avec une vraie prévision météo et une prévision RTE (2022 : 1 517 h sans prévision exclues, 2023 : 744, 2024 : 0).
+
+**Résultat / Chiffres** (moyenne 2022-2024, MW) :
+- Référence (800 lignes / feuille) : MAE 1 258, RMSE 1 604, pire heure moyenne 6 594 ; 2024 : MAE 786, pire heure 4 920 (même MAE 2024 qu'avant l'emboîtement).
+- 63 feuilles : MAE 1 219, RMSE 1 578, pire heure 6 808 ; gagne surtout 2023 (917 contre 1 054), perd un peu 2022 et 2024 (795).
+- 400 lignes / feuille : MAE 1 499 (2023 instable : 1 811).
+- RTE J-1 : MAE 1 273, RMSE 1 621. En 2022, LightGBM (1 932) est très loin de RTE (1 025) ; il ne bat RTE en moyenne que de 15 MW.
+
+**Suite** : répéter référence et 63 feuilles avec plusieurs graines avant de changer ; audit de l'heure d'émission (lag_48h connu à l'heure d'émission ?).
+
+## 2026-12-25 : LightGBM conforme aux consignes communes de comparaison
+
+- **Objectif** : appliquer nous-mêmes `journal/consignes_comparaison_equipe.md` (fichier commun de prévisions 2024, heures notées, signe de l'erreur).
+- **Ce qui a été fait** :
+  - `code/graphiques/comparaison_modeles.py` : `exporter()` prend un argument facultatif `source_meteo` (TIGGE / Open-Meteo / mesuree) ; `lire()` ne note jamais les heures `mesuree` ; `metriques()` et la figure 6 passent à erreur = réel − prévu (biais positif = sous-estime). CatBoost reste compatible (argument facultatif).
+  - `export_comparaison_lightgbm.py` (nouveau) : réentraîne le modèle officiel (`PARAMS`, ≤ 2023, météo TIGGE comblée, arrêt sur 2024) et écrit les 3 fichiers dans `code/modeles/resultats/comparaison/`. SHAP calculé sur le jumeau sans `linear_tree`.
+- **Résultat** : Marche. Scores identiques au modèle officiel ; lu sans erreur par `comparaison_modeles.lire()`.
+- **Chiffres** :
+  - 2024 : 8 784 h exportées, 8 025 TIGGE, 759 Open-Meteo, 0 mesurée ; 8 783 h notées (pas de RTE le 27/10 à 00 h UTC).
+  - Arrêt à 1 394 itérations.
+  - LightGBM : MAE 786 / RMSE 1 022 / MAPE 1,57 % / biais +253 MW / pire heure 4 962 MW.
+  - RTE J-1 : MAE 1 428 / RMSE 1 766 / MAPE 2,86 % / biais +1 146 MW.
+- **Suite** : attendre les fichiers XGBoost et CatBoost au même format, puis moyenne des 3 modèles et Diebold-Mariano. Réglage 800 contre 63 feuilles à confirmer sur plusieurs graines.
+
+## 2026-12-30 : présentation complète pour la séance du 6 janvier
+
+- **Objectif** : présentation demandée par l'encadrant pour la venue de l'intervenant en analyse de séries temporelles : contexte, chaîne de traitement, base de données, méthodes, résultats et interprétation, pas un simple point d'avancement.
+- **Ce qui a été fait** : `Présentation/seance_6_janvier/seance_6_janvier.tex` (Beamer, style bleu habituel), 37 diapos en 6 parties. Diapos nouvelles : contexte, problématique (frise J-2 / J-1 / J), chaîne de traitement, sources et base, météo mesurée ou prévue, principe du gradient boosting, trois implémentations, protocole (schéma de la validation emboîtée), LightGBM contre RTE, rupture de 2022, national contre régional, SHAP, sensibilité aux données. Reprises telles quelles dans `equipe/` : Yassine (série temporelle ×2, AR 48 h, hybride), Maxime (régions ×2, EDA contre SHAP, fourchette, CatBoost en météo prévue), Hugo (interpolation 6 h). Diapos d'Amine (autocorrélation des résidus, correction) fondues en une.
+- **Résultat** : Marche. Compilé avec tectonic, chaque diapo vérifiée en image ; corrigés : titre trop long, symbole degré et guillemets mal rendus, frise et schéma qui débordaient.
+- **Chiffres** : RTE 2023 en validation emboîtée déduit de la moyenne (3 × 1 273 − 1 025 − 1 428 = 1 366 MW), à confirmer.
+- **Suite** : relecture par l'équipe ; les diapos des collègues gardent l'ancien signe du biais (prévu − réel), signalé à l'oral.
+
+## 2026-12-30 : présentation du 6 janvier mise à jour avec CatBoost v8 (Maxime)
+
+- **Objectif** : intégrer les résultats CatBoost v8 poussés par Maxime (notés selon les consignes communes, mêmes 8 783 h).
+- **Ce qui a été fait** : lecture de `origin/main` sans tirer (`git show`) : `code/modeles/resultats/v8_consignes/*.csv`, `journal/maxou.md`. Dans `seance_6_janvier.tex` : ancienne diapo CatBoost (entraînée en météo mesurée) remplacée par « LightGBM et CatBoost sur les mêmes heures » avec Diebold-Mariano ; tableau des trois modèles, diapo sur 3 ans (3 graines), sensibilité (ligne graines) et conclusion mis à jour.
+- **Résultat** : Marche, recompilé et vérifié en image (37 diapos).
+- **Chiffres** :
+  - 2024, 8 783 h : CatBoost 795 / 1 039 / 1,58 % ; LightGBM 786 / 1 022 / 1,57 % ; moyenne des deux 753 / 977 / 1,50 % ; RTE 1 428 / 1 766 / 2,86 %.
+  - Diebold-Mariano : CatBoost − LightGBM +10 MW, IC 95 % [−36 ; +57], p = 0,68 ; moyenne − LightGBM −32 MW, p = 0,008. Corrélation des erreurs 0,79.
+  - Validation emboîtée, 3 graines, MAE 2022 / 2023 / 2024 / moyenne : LightGBM 1 935 / 1 109 / 797 / 1 280 ; CatBoost 1 636 / 1 401 / 816 / 1 285 ; RTE 1 025 / 1 366 / 1 428 / 1 273. RTE 2023 = 1 366 confirmé.
+  - LightGBM 2023 selon la graine : 1 054 à 1 214.
+- **Suite** : Maxime signale que `scores()` sur GitHub calcule encore prévu − réel (notre correction n'est pas poussée), que les § 2 et § 6 des consignes se contredisent sur l'arrêt anticipé, et que `pont` et `est_pont` sont identiques. Fichier XGBoost au format commun toujours attendu.

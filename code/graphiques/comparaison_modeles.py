@@ -24,7 +24,8 @@ son script (exemple complet : code/modeles/catboost_v1_export_comparaison.py) :
              meilleure_iteration=...)        # nb d'arbres retenus (arrêt anticipé), sinon None
 
 Fichiers écrits dans POWER/code/modeles/resultats/comparaison/ :
-  <modele>_predictions_2024.parquet : heure_utc (UTC), reel_mw, rte_j1_mw, prevu_mw
+  <modele>_predictions_2024.parquet : heure_utc (UTC), reel_mw, rte_j1_mw, prevu_mw,
+                                      source_meteo (TIGGE / Open-Meteo / mesuree)
   <modele>_importance.csv           : variable, importance  (moyenne de |SHAP| sur 2024)
   <modele>_apprentissage.csv        : arbre, rmse_train, rmse_valid, retenu (1 = arbre retenu)
 
@@ -92,8 +93,11 @@ def importance_shap(modele, X) -> pd.Series:
 
 
 def exporter(modele: str, heure_utc, reel, rte, prevu, importance: pd.Series,
-             historique: pd.DataFrame, meilleure_iteration: int | None = None) -> None:
-    """Écrit les 3 fichiers du format commun pour `modele`."""
+             historique: pd.DataFrame, meilleure_iteration: int | None = None,
+             source_meteo=None) -> None:
+    """Écrit les 3 fichiers du format commun pour `modele`.
+    source_meteo : pour chaque heure, "TIGGE", "Open-Meteo" ou "mesuree"
+    (consignes du 25/12/2026). Les heures "mesuree" ne sont pas notées."""
     if modele not in NOMS:
         raise ValueError(f"modele doit être parmi {list(NOMS)}")
     DOSSIER.mkdir(parents=True, exist_ok=True)
@@ -102,6 +106,8 @@ def exporter(modele: str, heure_utc, reel, rte, prevu, importance: pd.Series,
     idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
     p = pd.DataFrame({"reel_mw": np.asarray(reel, float), "rte_j1_mw": np.asarray(rte, float),
                       "prevu_mw": np.asarray(prevu, float)}, index=idx.rename("heure_utc"))
+    if source_meteo is not None:
+        p["source_meteo"] = np.asarray(source_meteo, object)
     p = p[p.index.year == 2024]
     p.to_parquet(DOSSIER / f"{modele}_predictions_2024.parquet")
 
@@ -126,6 +132,8 @@ def lire(modele: str):
     p = p[p.index.year == 2024]
     n0 = len(p)
     p = p.dropna(subset=["reel_mw", "rte_j1_mw", "prevu_mw"])     # heures communes
+    if "source_meteo" in p.columns:                               # jamais noter la mesurée
+        p = p[p["source_meteo"].isin(["TIGGE", "Open-Meteo"])]
     p["heure_paris"] = p.index.tz_convert("Europe/Paris")
     imp = pd.read_csv(DOSSIER / f"{modele}_importance.csv")
     hist = pd.read_csv(DOSSIER / f"{modele}_apprentissage.csv")
@@ -151,7 +159,7 @@ def groupe(variable: str) -> str:
 # ================================================================ métriques
 def metriques(reel, prevu) -> dict[str, float]:
     r, p = np.asarray(reel, float), np.asarray(prevu, float)
-    e = p - r                                       # > 0 : le modèle surestime
+    e = r - p                     # convention d'équipe : réel − prévu, > 0 : sous-estime
     return {
         "MAE_MW": float(np.mean(np.abs(e))),
         "RMSE_MW": float(np.sqrt(np.mean(e ** 2))),
@@ -306,15 +314,15 @@ def c5_apprentissage(hist, nom, coul):
 
 def c6_erreurs(p, nom, coul):
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(13, 6.5))
-    e_mod = (p["prevu_mw"] - p["reel_mw"]) / 1000
-    e_rte = (p["rte_j1_mw"] - p["reel_mw"]) / 1000
+    e_mod = (p["reel_mw"] - p["prevu_mw"]) / 1000          # réel − prévu
+    e_rte = (p["reel_mw"] - p["rte_j1_mw"]) / 1000
     bornes = np.arange(-8, 8.01, 0.25)
     for e, c, lab in ((e_rte, og.RTE, "RTE veille"), (e_mod, coul, nom)):
         a1.hist(e.clip(-8, 8), bins=bornes, color=c, alpha=0.55,
                 label=f"{lab} : biais {virgule(e.mean(), 2)} GW")
         a1.axvline(e.mean(), color=c, linewidth=2)
     a1.axvline(0, color=og.ENCRE, linewidth=1)
-    a1.set_xlabel("Erreur = prévu − réel (GW)\n< 0 : sous-estime   |   > 0 : surestime")
+    a1.set_xlabel("Erreur = réel − prévu (GW)\n< 0 : surestime   |   > 0 : sous-estime")
     a1.set_ylabel("Nombre d'heures")
     a1.legend(loc="upper left", fontsize=11)
     a1.set_title("Distribution des erreurs", fontsize=15)

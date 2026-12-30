@@ -1,0 +1,270 @@
+% =====================================================================
+% Amine : XGBoost, pistes d'amélioration (reprises de POWER_style_Beamer.pdf, au format de la séance)
+\intercalaire{Amine}{XGBoost : pondération, autocorrélation, GLS, correction des résidus}
+
+\begin{frame}{XGBoost : pistes d'amélioration}
+  \vspace{1em}
+  \begin{block}{Pondération temporelle avec plancher}
+    Privilégier les observations récentes sans écarter l'historique ancien.
+  \end{block}
+  \begin{block}{Moindres carrés généralisés (GLS)}
+    Introduire la covariance temporelle des erreurs dans le critère d'apprentissage.
+  \end{block}
+  \begin{block}{Perte de Huber}
+    Limiter l'influence des erreurs de grande amplitude sur l'ajustement.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Protocole de validation temporelle}
+  {\color{bleuPOWER}Nouvelles expériences :} 36 variables, météo prévue TIGGE en validation.
+
+  \vspace{0.6em}
+  \begin{block}{Validation à fenêtre croissante}
+    \centering
+    \begin{tabular}{c c c}
+      \toprule
+      Pli & Entraînement & Validation \\
+      \midrule
+      1 & 2012--2021 & 2022 \\
+      2 & 2012--2022 & 2023 \\
+      3 & 2012--2023 & 2024 \\
+      \bottomrule
+    \end{tabular}
+  \end{block}
+  La météo est observée à l'entraînement. Le score principal est la moyenne des trois RMSE annuels.
+\end{frame}
+
+\begin{frame}{Pourquoi privilégier les observations récentes ?}
+  \centering
+  $B_a = \dfrac{1}{N_a}\displaystyle\sum_{t\in a}(y_t-\hat y_t)$
+
+  \vspace{0.3em}
+  \small
+  \begin{tabular}{l c c c}
+    \toprule
+    Année & 2022 & 2023 & 2024 \\
+    Biais (MW) & $-1\,009$ & $-1\,253$ & $+156$ \\
+    Interprétation & Surestimation & Surestimation & Sous-estimation \\
+    \bottomrule
+  \end{tabular}
+
+  \raggedright
+  \vspace{0.4em}
+  \begin{block}{Contexte historique (RTE)}
+    \small
+    \begin{itemize}\setlength{\itemsep}{0.1em}
+      \item 2022 : crise énergétique, hausse des prix et sobriété.
+      \item 2023 : poursuite du recul de la demande, notamment industrielle.
+      \item 2024 : détente des prix et légère reprise (+0,7\,\%).
+    \end{itemize}
+  \end{block}
+  \small
+  Constat interne : en 2023, consommation inférieure de 6,35\,\% à l'historique à météo et calendrier proches (85,8\,\% des heures appariées).\\
+  {\color{bleuPOWER}Implication :} tester une pondération temporelle. Le lien causal avec le biais reste à établir.
+  \source{Source : RTE, Bilan électrique 2024, Consommation.}
+\end{frame}
+
+\begin{frame}{Pondération temporelle : décroissance et plancher}
+  \begin{block}{Exponentielle classique}
+    \centering $w_i = \exp[-\beta(T-t_i)]$
+  \end{block}
+  \small
+  $T$ : instant de référence de l'entraînement ; $t_i$ : instant de l'observation ; $T-t_i$ : ancienneté en années ;
+  $\beta \ge 0$ : décroissance (an$^{-1}$). Le poids tend vers zéro avec l'ancienneté : l'historique peut devenir négligeable.
+
+  \begin{block}{Exponentielle avec plancher}
+    \centering $w_i = p + (1-p)\exp[-\beta(T-t_i)], \qquad p = 0{,}20$
+  \end{block}
+  Le poids reste $\ge p$ : l'historique garde une contribution minimale.\\
+  {\color{bleuPOWER}Choix de $\beta$ :} grille 0 (référence), 0,025, 0,05, 0,10, 0,15, 0,20, 0,30, 0,50, 0,75, 1.
+  On garde le $\beta$ qui minimise le RMSE moyen des trois plis.
+\end{frame}
+
+\begin{frame}{Pondération : résultats avec météo prévue}
+  \begin{block}{RMSE moyen sur 2022--2024 (MW)}
+    \centering
+    \begin{tabular}{l c c r}
+      \toprule
+      Configuration & $\beta$ & $p$ & RMSE \\
+      \midrule
+      Sans pondération & -- & 1 & 1\,902 \\
+      Exponentielle classique & 0,30 & 0 & \textbf{1\,856} \\
+      Meilleur plancher positif testé & 1,00 & 0,10 & 1\,856 \\
+      \bottomrule
+    \end{tabular}
+  \end{block}
+  \begin{itemize}\setlength{\itemsep}{0.4em}
+    \item Le meilleur couple réduit le RMSE moyen de \bon{2,42\,\%} : il améliore 2022 et 2023, mais le RMSE augmente en 2024.
+    \item L'écart avec le meilleur plancher positif n'est que de 0,24 MW en moyenne.
+  \end{itemize}
+  \source{Le choix de $\beta$, de $p$ et du nombre d'arbres utilise les années 2022--2024 : résultats exploratoires.}
+\end{frame}
+
+\begin{frame}{Les erreurs contiennent-elles une information temporelle ?}
+  Résidu de prévision : $e_t = y_t - \hat y_t$.
+  \begin{block}{Hypothèse de stationnarité au second ordre}
+    Pour tout $t$ et tout retard $k$ :\quad
+    $\mathbb{E}[e_t]=\mu,\quad \mathrm{Var}(e_t)=\sigma_e^2>0,\quad \mathrm{Cov}(e_t,e_{t-k})=\gamma(k).$
+  \end{block}
+  \begin{block}{Fonction d'autocorrélation}
+    \centering
+    $\rho(k)=\mathrm{Corr}(e_t,e_{t-k})=\dfrac{\mathrm{Cov}(e_t,e_{t-k})}{\sqrt{\mathrm{Var}(e_t)\,\mathrm{Var}(e_{t-k})}}
+    =\dfrac{\gamma(k)}{\gamma(0)}$ \quad car $\gamma(0)=\sigma_e^2$.
+  \end{block}
+  \source{La stationnarité est une hypothèse de modélisation, non établie ici.}
+\end{frame}
+
+\begin{frame}{Estimation empirique de l'autocorrélation}
+  \begin{block}{Exemple : retard d'une heure}
+    Pour $N$ résidus horaires consécutifs, on forme deux vecteurs :
+    \[
+    \begin{array}{c|ccccc}
+      X & e_1 & e_2 & e_3 & \cdots & e_{N-1}\\
+      Y & e_2 & e_3 & e_4 & \cdots & e_N
+    \end{array}
+    \qquad
+    \hat\rho(1)=\frac{\sum_{i=1}^{N-1}(X_i-\bar X)(Y_i-\bar Y)}{\sqrt{\sum_{i=1}^{N-1}(X_i-\bar X)^2\sum_{i=1}^{N-1}(Y_i-\bar Y)^2}}
+    \]
+  \end{block}
+  \begin{block}{Généralisation au retard $k$}
+    \centering $X=(e_1,\dots,e_{N-k}), \qquad Y=(e_{1+k},\dots,e_N).$
+  \end{block}
+\end{frame}
+
+\begin{frame}{Dépendance temporelle des résidus : résultats}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{block}{Autocorrélation des résidus (modèle pondéré)}
+        \centering
+        \begin{tabular}{l c c c}
+          \toprule
+          Retard & 2022 & 2023 & 2024 \\
+          \midrule
+          1 heure & 0,944 & 0,913 & 0,897 \\
+          48 heures & 0,679 & 0,454 & 0,288 \\
+          168 heures & 0,551 & 0,182 & 0,032 \\
+          \bottomrule
+        \end{tabular}
+      \end{block}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      {\color{bleuPOWER}\textbf{Interprétation}}
+      \begin{itemize}\setlength{\itemsep}{0.3em}
+        \item Forte dépendance à court terme sur les trois années.
+        \item Persistance à 48 heures, surtout en 2022.
+        \item Structure variable selon l'année.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{block}{Conclusion}
+    Une forte autocorrélation suggère que le modèle n'a pas capturé toute la structure temporelle.
+    Elle motive le GLS et la correction des résidus, sans garantir un meilleur RMSE.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Pourquoi tenir compte de la covariance ?}
+  \small
+  Quatre capteurs mesurent une grandeur inconnue $\theta$ : $y_i=\theta+\varepsilon_i$, erreurs centrées de variance $\sigma^2$.
+  \[
+  \hat\theta_{MC}=\arg\min_{a\in\mathbb{R}}\tfrac12\sum_{i=1}^4(y_i-a)^2=\frac{y_1+y_2+y_3+y_4}{4},
+  \qquad \hat\theta_{MC}-\theta=\frac14\sum_{i=1}^4\varepsilon_i .
+  \]
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Cas 1 : erreurs indépendantes}
+        \centering $\mathrm{Var}(\hat\theta_{MC})=\dfrac{4\sigma^2}{16}=\dfrac{\sigma^2}{4}$\\[0.3em]
+        Exemple : $(22,18,21,19)\Rightarrow\hat\theta_{MC}=20$
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Cas 2 : trois erreurs identiques}
+        \centering $\mathrm{Var}(\hat\theta_{MC})=\dfrac{9\sigma^2+\sigma^2}{16}=\dfrac{10\sigma^2}{16}$\\[0.3em]
+        Exemple : $(22,22,22,18)\Rightarrow\hat\theta_{MC}=21$
+      \end{block}
+    \end{column}
+  \end{columns}
+  Dans le second cas, $\varepsilon_1=\varepsilon_2=\varepsilon_3$ et $\varepsilon_4$ est indépendante des trois premières.\\
+  {\color{bleuPOWER}À nombre de mesures égal, la dépendance des erreurs limite la réduction de l'incertitude par moyennage.}
+\end{frame}
+
+\begin{frame}{Moindres carrés classiques et généralisés}
+  \vspace{1.5em}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Moindres carrés classiques (MC)}
+        \centering $\mathcal{L}_{MC}=\dfrac12\displaystyle\sum_i e_i^2=\dfrac12 e^\top e$\\[0.5em]
+        \raggedright Chaque résidu contribue séparément. La covariance des erreurs n'intervient pas.
+      \end{block}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Moindres carrés généralisés (GLS)}
+        \centering $\mathcal{L}_{GLS}=\dfrac12 e^\top\Sigma^{-1}e$\\[0.5em]
+        \raggedright $\Sigma$ décrit les variances et covariances des erreurs : le critère tient compte de leur structure.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{GLS : état des essais et perspectives}
+  \vspace{1em}
+  \begin{itemize}\setlength{\itemsep}{0.9em}
+    \item {\color{bleuPOWER}Essais :} covariance AR(1) sur trois plis et covariance empirique sur 2022. \mal{Les deux dégradent fortement le RMSE.}
+    \item {\color{bleuPOWER}Limite 1 :} l'AR(1) représente mal les dépendances journalières et persistantes.
+    \item {\color{bleuPOWER}Limite 2 :} la covariance empirique demande une forte régularisation et néglige les dépendances entre blocs de 168\,h.
+    \item {\color{bleuPOWER}Limite 3 :} la convergence des modèles GLS n'est pas établie après 3\,000 arbres.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Pourquoi modéliser les erreurs passées ?}
+  \begin{itemize}\setlength{\itemsep}{0.5em}
+    \item La forte autocorrélation des résidus suggère une structure temporelle non capturée par XGBoost.
+    \item La dépendance à 48\,h et 168\,h motive l'usage des erreurs passées disponibles au moment de prévoir.
+    \item Plutôt que de modifier le critère (GLS), on estime directement l'erreur future.
+  \end{itemize}
+  \begin{block}{Principe de la correction}
+    \centering $e_t=y_t-\hat y_t^{XGB} \quad\Longrightarrow\quad y_t=\hat y_t^{XGB}+e_t$\\[0.3em]
+    \raggedright L'erreur future étant inconnue, on l'estime à partir des résidus passés.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Utiliser directement les erreurs passées}
+  {\color{bleuPOWER}Motivation :} les résidus restent corrélés à des retards compatibles avec l'horizon J-1.
+  \begin{block}{Correction de la prévision}
+    \centering $\hat y_t^{corr}=\hat y_t^{XGB}+\hat e_t$
+  \end{block}
+  \begin{block}{Informations disponibles}
+    \centering $x_1=e_{t-49},\qquad x_2=e_{t-168},\qquad x_3=\dfrac1{24}\displaystyle\sum_{h=49}^{72}e_{t-h}$
+  \end{block}
+  \source{Corrections ajustées sur des prévisions historiques hors échantillon. Leur disponibilité au moment de prévoir est supposée dans la simulation.}
+\end{frame}
+
+\begin{frame}{Deux corrections estimées par moindres carrés}
+  \begin{block}{Correction linéaire}
+    \centering $\hat e_t=c+\displaystyle\sum_{j=1}^3 b_jx_j$
+  \end{block}
+  \begin{block}{Correction quadratique}
+    \centering $\hat e_t=c+\displaystyle\sum_{j=1}^3 b_jx_j+\sum_{j=1}^3 q_jx_j^2+q_{12}x_1x_2+q_{13}x_1x_3+q_{23}x_2x_3$
+  \end{block}
+  Les coefficients minimisent la somme des erreurs au carré. Pour le quadratique, les trois entrées sont standardisées sur l'historique d'ajustement.
+\end{frame}
+
+\begin{frame}{Les résidus passés améliorent la prévision}
+  \vspace{0.5em}
+  \begin{block}{RMSE moyen en validation 2022--2024 (MW), météo prévue TIGGE}
+    \centering
+    \begin{tabular}{l r}
+      \toprule
+      Configuration & RMSE \\
+      \midrule
+      XGBoost seul & 1\,930 \\
+      Correction OLS linéaire & 1\,314 \\
+      Correction OLS quadratique & \textbf{1\,309} \\
+      Second XGBoost sur les résidus & 1\,340 \\
+      \bottomrule
+    \end{tabular}
+  \end{block}
+  \begin{block}{À retenir}
+    La correction linéaire réduit le RMSE moyen de \textbf{31,9\,\%}. La quadratique gagne 5,43 MW de plus en moyenne.
+  \end{block}
+\end{frame}

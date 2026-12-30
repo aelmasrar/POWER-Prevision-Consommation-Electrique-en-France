@@ -109,20 +109,23 @@ plt.rcParams.update({
 
 
 def scores(y, p):
-    """MAE, RMSE, R², MAPE, biais et nombre d'heures comparées.
+    """MAE, RMSE, R², MAPE, biais, erreur max et nombre d'heures comparées.
 
     Calcul avec pandas sur les seules lignes où la valeur comparée existe.
-    Biais = moyenne de (prédiction - réel) : négatif = sous-estimé.
+    Convention d'équipe (24/12/2026) : erreur = réel - prédiction, donc
+    biais positif = sous-estimé, négatif = surestimé.
+    erreur_max = pire heure (plus grande erreur absolue).
     """
     p = pd.Series(np.asarray(p, dtype="float64"), index=y.index)
     m = y.notna() & p.notna()
-    ecart = p[m] - y[m]
+    ecart = y[m] - p[m]
     r2 = 1 - (ecart ** 2).sum() / ((y[m] - y[m].mean()) ** 2).sum()
     return dict(mae=float(ecart.abs().mean()),
                 rmse=float(np.sqrt((ecart ** 2).mean())),
                 r2=float(r2),
                 mape=float((ecart.abs() / y[m]).mean() * 100),
                 biais=float(ecart.mean()),
+                erreur_max=float(ecart.abs().max()),
                 n=int(m.sum()))
 
 
