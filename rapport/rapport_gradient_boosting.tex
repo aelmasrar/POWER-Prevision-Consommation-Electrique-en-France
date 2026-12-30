@@ -1,0 +1,103 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern,amsmath,amssymb,booktabs,xcolor,microtype}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{fancyhdr}
+\definecolor{bleu}{HTML}{245683}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small POWER -- Prévision de consommation électrique}
+\rhead{\small Amine Elmasrar}
+\cfoot{\thepage/2}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\begin{document}
+{\LARGE\bfseries\color{bleu} Le gradient boosting}\par
+
+\section*{1. Principe général}
+
+Le gradient boosting est une méthode d'apprentissage supervisé qui combine plusieurs modèles, généralement des arbres de régression. Contrairement à une forêt aléatoire, les arbres sont construits successivement. Chaque nouvel arbre utilise les erreurs du modèle courant pour améliorer les prédictions.
+
+Soit un ensemble d'apprentissage $\mathcal D=\{(x_i,y_i)\}_{i=1}^{N}$, où $x_i$ désigne le vecteur des variables explicatives et $y_i$ la valeur à prédire. On cherche à minimiser la fonction de perte
+\[
+\mathcal L(F)=\sum_{i=1}^{N}\ell(y_i,F(x_i))
+\]
+Le modèle est initialisé par une prédiction constante $F_0(x)=c_0$, avec $c_0=\arg\min_c\sum_{i=1}^N\ell(y_i,c)$. Pour la perte quadratique, la condition $\sum_i(c_0-y_i)=0$ donne $c_0=\frac1N\sum_{i=1}^N y_i$.
+
+À l'itération $t$, le modèle est mis à jour en ajoutant un arbre $f_t$ :
+\[
+F_t(x)=F_{t-1}(x)+\eta f_t(x)
+\qquad\Longrightarrow\qquad
+F_T(x)=F_0(x)+\eta\sum_{t=1}^{T}f_t(x)
+\]
+Le taux d'apprentissage $\eta\in]0,1]$ contrôle l'amplitude des corrections. Une faible valeur de $\eta$ rend l'apprentissage plus progressif, mais peut nécessiter un nombre d'arbres plus important.
+
+\section*{2. Construction d'un arbre à partir du gradient}
+
+Notons $\widehat y_i^{(t-1)}=F_{t-1}(x_i)$. Le gradient est évalué à partir de la prédiction actuelle :
+\[
+g_i=\left.\frac{\partial\ell(y_i,\widehat y)}{\partial\widehat y}\right|_{\widehat y=\widehat y_i^{(t-1)}}
+\]
+Dans le gradient boosting classique, le nouvel arbre est ajusté aux pseudo-résidus $-g_i$, qui indiquent la direction de diminution de la perte. Pour une perte générale, l'amplitude de la correction peut ensuite être déterminée par une minimisation de la perte le long de la direction obtenue.
+
+Dans le cas de la régression avec $\ell(y_i,\widehat y)=\frac12(y_i-\widehat y)^2$, on obtient
+\[
+g_i=\frac12\times 2(y_i-\widehat y_i^{(t-1)})\times(-1)
+=\widehat y_i^{(t-1)}-y_i
+\]
+Le gradient négatif correspond donc au résidu $y_i-\widehat y_i^{(t-1)}$. L'ajustement de l'arbre par moindres carrés revient ici à apprendre une approximation des erreurs du modèle précédent.
+
+\section*{3. Développement à l'ordre deux : cas de XGBoost}
+
+XGBoost exploite également la dérivée seconde de la perte, $h_i=\left.\frac{\partial^2\ell(y_i,\widehat y)}{\partial\widehat y^2}\right|_{\widehat y=\widehat y_i^{(t-1)}}$. Dans le cas quadratique, $h_i=1$. Pour déterminer $f_t$, on considère d'abord une correction non réduite par $\eta$. Le développement de Taylor d'ordre deux donne
+\[
+\ell(y_i,\widehat y_i^{(t-1)}+f_t(x_i))
+\simeq \ell(y_i,\widehat y_i^{(t-1)})
+ +g_i f_t(x_i)+\frac12 h_i f_t(x_i)^2
+\]
+Le premier terme ne dépend pas du nouvel arbre. Il peut donc être écarté de l'optimisation. Ce développement est exact pour la perte quadratique.
+
+\newpage
+\setlength{\abovedisplayskip}{7pt}
+\setlength{\belowdisplayskip}{7pt}
+\setlength{\abovedisplayshortskip}{4pt}
+\setlength{\belowdisplayshortskip}{5pt}
+\section*{4. Calcul du poids d'une feuille et gain de séparation}
+
+On note $J$ le nombre de feuilles de l'arbre, $I_j$ l'ensemble des indices des observations de la feuille $j$ et $w_j$ sa valeur de correction. La régularisation $\frac{\lambda}{2}\sum_j w_j^2+\gamma J$ pénalise l'amplitude des corrections et le nombre de feuilles ($\lambda,\gamma\geq 0$). En regroupant les observations par feuille, le critère à minimiser devient
+\[
+\widetilde{\mathcal L}
+=\sum_{j=1}^{J}\left[G_jw_j+
+\frac12(H_j+\lambda)w_j^2\right]+\gamma J
+\qquad
+G_j=\sum_{i\in I_j}g_i,\quad H_j=\sum_{i\in I_j}h_i
+\]
+Pour une structure d'arbre fixée, la dérivée par rapport à $w_j$ s'annule au minimum si $H_j+\lambda>0$ :
+\[
+\frac{\partial\widetilde{\mathcal L}}{\partial w_j}
+=G_j+(H_j+\lambda)w_j=0
+\qquad\Longrightarrow\qquad
+\boxed{w_j^*=-\frac{G_j}{H_j+\lambda}}
+\]
+La dérivée seconde adapte ainsi l'amplitude de la correction à la courbure de la perte. Dans le cas quadratique sans régularisation, $w_j^*$ est la moyenne des résidus de la feuille. En remplaçant $w_j$ par sa valeur optimale, sa contribution au coût vaut
+\[
+G_jw_j^*+\frac12(H_j+\lambda)(w_j^*)^2
+=-\frac{G_j^2}{2(H_j+\lambda)}
+\]
+Le gain associé à la séparation d'un nœud parent $P$ en deux enfants $L$ et $R$ correspond à la différence de coût avant et après séparation, avec $G_P=G_L+G_R$ et $H_P=H_L+H_R$ :
+\[
+\boxed{\mathrm{Gain}=
+\frac12\left[
+\frac{G_L^2}{H_L+\lambda}+
+\frac{G_R^2}{H_R+\lambda}-
+\frac{G_P^2}{H_P+\lambda}
+\right]-\gamma}
+\]
+La pénalité $\gamma$ apparaît puisqu'une feuille est remplacée par deux. L'algorithme retient la séparation admissible qui maximise ce gain. La recherche est gloutonne : elle ne garantit pas la structure globalement optimale. Une fois l'arbre construit, sa contribution est multipliée par $\eta$.
+
+\textbf{Application au projet POWER.} Le modèle apprend à estimer la consommation horaire à partir des variables calendaires, météorologiques et des consommations passées. La pondération temporelle agit sur la fonction de perte : pour un poids d'observation $a_i$, le gradient et sa dérivée seconde deviennent $a_ig_i$ et $a_ih_i$. Cela modifie la construction des arbres et permet d'accorder davantage d'importance aux données récentes.
+\end{document}
