@@ -1,0 +1,201 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern,amsmath,booktabs,graphicx,array,xcolor}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{microtype}
+\usepackage{fancyhdr}
+\definecolor{bleu}{HTML}{245683}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{POWER -- Prévision de consommation électrique}
+\rhead{Amine Elmasrar}
+\cfoot{\thepage/3}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{13pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.13}
+\begin{document}
+{\LARGE\bfseries\color{bleu} Prévision nationale par XGBoost}\par
+\vspace{2pt}
+\section*{1. Modèle de référence et protocole}
+
+L'objectif est de prévoir la consommation électrique horaire nationale à J-1.
+XGBoost construit successivement des arbres de régression afin de réduire
+l'erreur quadratique. Le modèle de référence reprend les 33 variables du protocole
+commun : 20 variables calendaires, huit météorologiques, trois liées à la
+consommation passée et deux événements. Les retards de consommation sont de
+48 et 168 h ; les prévisions RTE servent uniquement de référence.
+
+La base nationale provient de Neon. La météo mesurée est utilisée avant 2022
+et pour les trous de prévision à l'entraînement. À partir de 2022, la météo
+prévue TIGGE (ECMWF, run 00 h de J-1) est prioritaire. En 2024, Open-Meteo comble
+les trous TIGGE. Les heures de météo mesurée ne sont pas notées. Le même module
+de préparation que LightGBM et CatBoost est utilisé.
+
+\begin{center}\small
+\begin{tabular}{lrrrr}
+\toprule Pli & Train initial & Arrêt anticipé & Réentraînement & Heures notées\\
+\midrule
+2022 & 2012--2020 & 2021 & 2012--2021 & 7 242\\
+2023 & 2012--2021 & 2022 & 2012--2022 & 8 015\\
+2024 & 2012--2022 & 2023 & 2012--2023 & 8 783\\
+\bottomrule
+\end{tabular}
+\end{center}
+Les frontières sont purgées de 48 h. Le nombre d'arbres est choisi sur l'année
+précédant le pli évalué (patience 100, plafond 8000). L'entraînement final utilise
+2012--2023 avec arrêt anticipé sur 2024 ; 2025 reste réservée au test final.
+
+\textbf{Critères.} Pour $e_t=y_t-\widehat y_t$ et $N$ heures notées :
+\[
+\mathrm{MAE}=\frac{1}{N}\sum_t|e_t|,\quad
+\mathrm{RMSE}=\sqrt{\frac{1}{N}\sum_t e_t^2},\quad
+\mathrm{MAPE}=\frac{100}{N}\sum_t\frac{|e_t|}{y_t}
+\]
+La MAE moyenne des trois plis décide ; la RMSE, le biais, le $R^2$ et les erreurs
+extrêmes complètent l'évaluation.
+
+\section*{2. Explicabilité et optimisation}
+\begin{minipage}[t]{0.54\textwidth}
+\vspace{0pt}\includegraphics[width=\linewidth]{shap.pdf}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.43\textwidth}
+\vspace{0pt}\small
+\textbf{Figure 1.} Importance SHAP native, moyenne sur les trois plis
+(800 heures par pli). Les variables communes sont conservées pour garantir la
+comparabilité. Le retard hebdomadaire, la température lissée sur 24 h et le
+retard 48 h dominent. Les contributions SHAP décrivent les prédictions, pas des causalités.
+
+Les 30 essais Optuna du 28/12 sont repris après vérification de l'égalité des
+données, des variables et des masques ; les trois meilleurs avaient été confirmés
+avec les graines 42, 123 et 456. La graine 42 est utilisée pour la suite.
+\end{minipage}
+
+\textbf{Réglage retenu :} profondeur 7, pas 0{,}0558, poids minimal 72,
+sous-échantillonnage 0{,}634, fraction de variables 0{,}885, $\lambda=188{,}07$,
+$\alpha=0{,}00$ et $\gamma=0{,}191$.
+
+\newpage
+\section*{3. Pondération temporelle}
+La pondération accorde plus d'importance aux observations récentes afin de
+limiter l'influence des changements de régime. Pour une observation d'ancienneté
+$\Delta t_i$ en années, deux expressions sont comparées :
+\[
+w_i=e^{-\beta\Delta t_i},\qquad
+w_i=p+(1-p)e^{-\beta\Delta t_i},\qquad
+\widetilde w_i=\frac{Nw_i}{\sum_{j=1}^N w_j}
+\]
+La deuxième forme conserve un poids minimal $p$ avant normalisation.
+Les valeurs de $\beta$ testées sans plancher sont $0$, $0{,}1$, $0{,}3$,
+$0{,}5$, $1$, $2$, $3$, $5$, $10$. Cinq planchers ($0{,}01$, $0{,}05$,
+$0{,}1$, $0{,}25$, $0{,}5$) sont ensuite testés pour les deux meilleurs
+$\beta>0$ et pour $5$ et $10$. Les hyperparamètres des arbres sont inchangés.
+
+\begin{center}\small
+\begin{tabular}{lrrr}
+\toprule Famille & $\beta$ & $p$ & MAE moyenne (MW)\\
+\midrule
+Sans pondération & 0 & 0 & 1487\\
+Meilleure sans plancher & 0{,}50 & 0{,}00 & 1407\\
+Meilleure avec plancher & 0{,}50 & 0{,}01 & 1403\\
+Pondération retenue & 0{,}50 & 0{,}01 & 1403\\
+\bottomrule
+\end{tabular}
+\end{center}
+La sélection exige un gain de MAE moyenne et au moins deux années améliorées ;
+la RMSE et la pire heure moyennes ne doivent pas augmenter de plus de 5\%.
+Ce seuil est un choix de l'étude. Sans plancher, $\beta=10$ dégrade fortement
+la MAE (1792 MW) : un oubli trop rapide du passé est défavorable.
+
+\section*{4. Dépendance des erreurs et correction}
+
+Pour le XGBoost pondéré, l’erreur horaire est le réel moins la prévision. J’en retire le biais moyen du créneau, par exemple « lundi à 18 h », pour obtenir l’erreur centrée $u_t$. Ces 168 moyennes sont apprises sur les années antérieures, avec une purge de 48 h. Le créneau suit l’heure de Paris et les retards suivent une grille UTC.
+
+\textbf{Corrélation après retrait du biais}\par
+
+Le tableau donne le coefficient de Pearson entre $u_t$ et $u_{t-k}$ et son intervalle estimé sur des blocs de 14 jours UTC. Les paires sont formées avant le rééchantillonnage. Je réalise 20 000 tirages de blocs circulaires et j’ajuste les intervalles pour neuf comparaisons (Bonferroni, niveau individuel de 99,44 \%). Le principe suit Romano et Thombs (1996).
+
+\begin{center}\small
+\setlength{\tabcolsep}{7.0pt}
+\begin{tabular}{lrrr}
+\toprule Retard & 2022 & 2023 & 2024 \\
+\midrule
+48 h & 0,670 [0,442 ; 0,800] & 0,430 [0,311 ; 0,515] & 0,171 [0,028 ; 0,343] \\
+72 h & 0,606 [0,328 ; 0,765] & 0,348 [0,205 ; 0,455] & 0,156 [0,027 ; 0,303] \\
+168 h & 0,518 [0,142 ; 0,736] & 0,182 [-0,069 ; 0,375] & 0,058 [-0,089 ; 0,197] \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+À 48 et 72 h, les intervalles excluent zéro les trois années. À 168 h, seul le pli 2022 présente ce résultat. Des blocs de 28 jours conduisent à la même conclusion. Cette interprétation suppose une dépendance assez stable dans chaque année.
+
+\textbf{Correction linéaire et quadratique}\par
+
+Pour un retard avec constante, la pente OLS vaut $\mathrm{Cov}(u_t,u_{t-k})/\mathrm{Var}(u_{t-k})$. Une corrélation non nulle motive donc une correction linéaire. Je compare une OLS des trois retards standardisés et une variante qui ajoute leurs carrés et leurs trois produits croisés. Les coefficients minimisent l’erreur quadratique sur l’historique de prévisions hors échantillon, depuis 2016.
+
+\[
+\begin{aligned}
+g_1(z)&=a_0+a_1 z_1+a_2 z_2+a_3 z_3\\
+g_2(z)&=g_1(z)+b_1 z_1^2+b_2 z_2^2+b_3 z_3^2+c_{12}z_1z_2+c_{13}z_1z_3+c_{23}z_2z_3
+\end{aligned}
+\]
+
+La prévision corrigée est la somme du XGBoost, du biais du créneau et de l’erreur prédite par l’OLS. Si un retard manque, seul le biais est ajouté. La disponibilité suppose une émission à midi UTC en J-1 et une publication de la consommation à +2 h. Les dates réelles de publication restent à vérifier.
+
+\newpage
+\section*{5. Comparaison des configurations}
+
+\textbf{Validation emboîtée sur 2022, 2023 et 2024}\par
+
+Les variantes et RTE sont évalués sur les mêmes heures dans chaque pli. Les moyennes donnent le même poids à chaque année. La MAE et la RMSE sont exprimées en MW.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{lrrrrrr}
+\toprule Configuration & MAE 2022 & MAE 2023 & MAE 2024 & MAE moy. & RMSE moy. & MAPE (\%) \\
+\midrule
+XGBoost de référence & 1 866 & 1 782 & 914 & 1 521 & 1 982 & 2,993 \\
+XGBoost optimisé & 1 858 & 1 731 & 873 & 1 487 & 1 931 & 2,913 \\
+XGBoost pondéré & 1 790 & 1 471 & 949 & 1 403 & 1 831 & 2,762 \\
+Pondéré + OLS quad. brute & 1 058 & 1 077 & 944 & 1 026 & 1 389 & 2,028 \\
+Pondéré + biais & 1 605 & 1 231 & 1 153 & 1 330 & 1 738 & 2,623 \\
+Pondéré + biais + OLS lin. & 1 047 & 1 043 & 959 & 1 016 & 1 376 & 2,008 \\
+Pondéré + biais + OLS quad. & 1 039 & 1 055 & 944 & 1 013 & 1 371 & 2,005 \\
+RTE J-1 & 1 025 & 1 366 & 1 428 & 1 273 & 1 621 & 2,566 \\
+Naïve à 7 jours & 3 412 & 3 228 & 3 247 & 3 296 & 4 952 & 6,291 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Le biais seul obtient 1 329,65 MW de MAE moyenne. L’ajout des retards donne 1 016,20 MW en linéaire et 1 012,67 MW en quadratique. Je retiens ce dernier pour la validation officielle suivante. Son avance sur le linéaire est de 3,53 MW. En 2024 emboîtée, le gain face au modèle pondéré seul est de 4,39 MW.
+
+\textbf{Validation officielle du parquet diffusé le 30 décembre}\par
+
+Le tableau suivant et la figure 2 portent sur le modèle pondéré avec OLS quadratique sur les erreurs brutes. L’arrêt anticipé sur 2024 retient 3 893 arbres. Sa MAE est de 850,29 MW sur 8 783 heures communes à XGBoost et RTE, dont 8 024 TIGGE et 759 Open-Meteo.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{lrrrrrrr}
+\toprule Modèle & MAE & RMSE & MAPE (\%) & R\textsuperscript{2} & Biais & Pire h & Pire j \\
+\midrule
+XGBoost publié & 850 & 1 130 & 1,675 & 0,987 & 281 & 6 742 & 3 800 \\
+RTE J-1 & 1 428 & 1 766 & 2,860 & 0,969 & 1 146 & 8 170 & 4 979 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+{\footnotesize Le pire jour est le maximum du biais journalier absolu. La MAE sur les pics ($>$ 75 GW) vaut 1 964 MW pour XGBoost et 2 424 MW pour RTE. Par temps froid ($<$ 3 °C), elle vaut respectivement 1 573 et 2 152 MW. Les heures au-delà de quatre écarts-types sont au nombre de 27 et 8, les excès de kurtosis de 2,02 et 0,79 et les statistiques de Jarque–Bera de 1 514 et 264.\par}
+
+{\centering\includegraphics[width=\linewidth]{comparaison_previsions_2024.pdf}\par}
+
+{\footnotesize Figure 2. Consommation réelle, XGBoost publié le 30 décembre et RTE J-1. À gauche, moyennes journalières sur les heures notées. À droite, zoom horaire du 8 au 14 janvier (UTC). Sur cette semaine, les MAE atteignent 2 038 MW pour XGBoost et 2 132 MW pour RTE.\par}
+
+\textbf{Conclusion}\par
+
+Les erreurs à 48 et 72 h portent une information au-delà du créneau. Le test collectif de 2025 permettra d’évaluer la correction retenue après le choix définitif des modèles.
+
+\end{document}
