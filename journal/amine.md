@@ -2,7 +2,9 @@
 
 **Projet POWER — Prévision de la consommation électrique nationale à J-1 avec XGBoost**
 
-Travaux du 28 et du 30 décembre 2026. L'objectif est de suivre les différentes étapes de l'étude, les essais réalisés, les résultats obtenus et les décisions prises. Les scores correspondent aux expérimentations réalisées sur les années 2022, 2023 et 2024.
+Travaux des 28, 30 et 31 décembre 2026. L'objectif est de suivre les différentes étapes de l'étude, les essais réalisés, les résultats obtenus et les décisions prises. Les scores correspondent aux expérimentations réalisées sur les années 2022, 2023 et 2024.
+
+**Dernier résultat (31 décembre).** L’OLS quadratique sur les erreurs centrées par créneau obtient 1 012,67 MW de MAE moyenne sur les plis 2022–2024. Les intervalles de corrélation à 48 et 72 h excluent zéro les trois années. Le détail figure dans l’entrée du 31 décembre.
 
 ## Bilan au 30 décembre
 
@@ -474,8 +476,55 @@ La répartition notée diffère d'une heure de celle du journal des consignes (8
 4. Tester la moyenne des trois modèles et préparer les comparaisons statistiques communes prévues dans les consignes (bootstrap par blocs et test de Diebold-Mariano).
 5. Évaluer 2025 une seule fois après choix final des configurations.
 
+## 31/12/2026 — Corrélations du XGBoost pondéré et contrôle du biais
+
+### Question étudiée
+
+Une erreur déjà connue à l'émission J-1 aide-t-elle à prévoir la prochaine erreur, une fois retiré le biais habituel du créneau ? Le tableau du 30 décembre portait sur le XGBoost optimisé sans pondération. Cette fois, j'utilise le XGBoost pondéré retenu, avec β = 0,5 et un plancher de 0,01. J'ai retrouvé les MAE annuelles du modèle pondéré et de ses deux correcteurs historiques à moins de 0,000001 MW près avant de comparer les nouvelles variantes.
+
+### Construction et incertitude
+
+1. Pour le pli de l'année A, j'utilise les erreurs de prévision chronologiques depuis 2016. L'erreur vaut $e_t=y_t-\widehat y_t$. Sur l'historique antérieur au 1er janvier de A, avec une purge de 48 h, j'estime un biais moyen par jour de semaine et heure de Paris. Les 168 créneaux distinguent, par exemple, le lundi à 18 h du dimanche à 18 h. Je fige ces moyennes pour tout le pli.
+2. J'enlève de chaque erreur la moyenne de son propre créneau. J'appelle $u_t$ le résultat. Je calcule Pearson entre $u_t$ et $u_{t-k}$ pour 48, 72 et 168 h. Les retards suivent une grille UTC complète. La cible doit être une heure notée. Le retard doit avoir une consommation connue, une prévision admissible et une date de publication antérieure ou égale à l'émission simulée (midi UTC en J-1, disponibilité supposée à +2 h). Les erreurs simulées avant 2022 avec de la météo mesurée servent au calage historique. Elles sont écartées comme retards pour les premières prévisions de 2022.
+3. Je tire 20 000 échantillons par année et par longueur de bloc. Chaque bloc contient 14 jours UTC consécutifs de **paires déjà formées**. Les tirages sont circulaires dans l'année. Chaque jour a ainsi la même chance d'être tiré. Les heures manquantes gardent leur place et chaque échantillon a la longueur du pli. Je répète le calcul avec des blocs de 28 jours. Je prends les quantiles 0,05/18 et 1 − 0,05/18. La correction de Bonferroni porte sur les trois retards des trois années, pour chaque longueur étudiée. La seconde longueur sert au contrôle de sensibilité du diagnostic principal.
+4. Ces intervalles supposent une dépendance qui décroît et un comportement suffisamment stable dans chaque pli annuel. La sélection des hyperparamètres et de la pondération s'est faite sur les années de développement. Les conclusions sont conditionnelles à ce modèle et à ces heures.
+
+Le rééchantillonnage temporel s'appuie sur les travaux de Künsch (1989) et sur l'étude des autocorrélations de Romano et Thombs (1996). Les longueurs des blocs et les trois retards sont des choix propres au projet. [Künsch, *The Annals of Statistics*](https://doi.org/10.1214/aos/1176347265) · [Romano et Thombs, *Journal of the American Statistical Association*](https://doi.org/10.1080/01621459.1996.10476928)
+
+### Résultats de Pearson après retrait du biais
+
+| Année | Retard | Paires | Pearson | IC avec blocs de 14 j | IC avec blocs de 28 j |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2022 | 48 h | 7 146 | 0,670 | [0,442 à 0,800] | [0,389 à 0,823] |
+| 2022 | 72 h | 7 098 | 0,606 | [0,328 à 0,765] | [0,262 à 0,791] |
+| 2022 | 168 h | 6 906 | 0,518 | [0,142 à 0,736] | [0,066 à 0,771] |
+| 2023 | 48 h | 7 967 | 0,430 | [0,311 à 0,515] | [0,275 à 0,515] |
+| 2023 | 72 h | 7 943 | 0,348 | [0,205 à 0,455] | [0,188 à 0,448] |
+| 2023 | 168 h | 7 847 | 0,182 | [-0,069 à 0,375] | [-0,061 à 0,379] |
+| 2024 | 48 h | 8 783 | 0,171 | [0,028 à 0,343] | [0,035 à 0,344] |
+| 2024 | 72 h | 8 783 | 0,156 | [0,027 à 0,303] | [0,035 à 0,291] |
+| 2024 | 168 h | 8 783 | 0,058 | [-0,089 à 0,197] | [-0,044 à 0,176] |
+
+Les intervalles restent du côté positif à 48 et 72 h pour les trois années. À 168 h, les deux intervalles excluent zéro en 2022 et le contiennent en 2023 et 2024. Le lien faiblit au fil des plis. À 48 h, le coefficient passe de 0,670 à 0,171. Ces résultats motivent l'essai d'une correction linéaire. Pour un seul retard avec constante, la pente qui minimise l'erreur quadratique vaut $\operatorname{Cov}(u_t,u_{t-k})/\operatorname{Var}(u_{t-k})$. La forme quadratique est une variante comparée sur ses scores.
+
+### Gain prédictif sur les mêmes heures
+
+J'ai comparé le XGBoost pondéré seul, le même modèle avec le biais par créneau, puis l'ajout d'une OLS linéaire ou quadratique. L'OLS prédit $u_t$ à partir des trois erreurs centrées et retardées. Les coefficients et la standardisation utilisent uniquement l'historique du pli. La correction totale est le biais du créneau plus la sortie de l'OLS. Si un retard manque, le modèle utilise le biais seul. Le tableau porte sur 7 242, 8 015 et 8 783 heures en 2022, 2023 et 2024.
+
+| Configuration pondérée | MAE 2022 | MAE 2023 | MAE 2024 | MAE moyenne | RMSE moyenne | MAPE moyenne |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seule | 1 790,00 | 1 471,10 | 948,56 | 1 403,22 | 1 830,77 | 2,7617 % |
+| Biais par créneau | 1 605,10 | 1 231,14 | 1 152,72 | 1 329,65 | 1 737,66 | 2,6232 % |
+| Biais + OLS linéaire | 1 046,77 | 1 042,96 | 958,87 | 1 016,20 | 1 376,43 | 2,0079 % |
+| Biais + OLS quadratique | 1 038,79 | 1 055,05 | 944,17 | 1 012,67 | 1 370,97 | 2,0047 % |
+
+Les MAE et RMSE sont exprimées en MW. La moyenne donne le même poids à chaque année. L'ajout des retards au biais réduit la MAE moyenne de 313,45 MW avec l'OLS linéaire et de 316,98 MW avec l'OLS quadratique. Le quadratique a la MAE moyenne la plus basse. Il devance le linéaire de 3,53 MW et le précédent correcteur quadratique sur erreurs brutes de 13,50 MW. En 2024 emboîtée, le gain face au modèle pondéré seul est de 4,39 MW (948,56 à 944,17). Le bénéfice varie donc beaucoup selon l'année.
+
+La candidate retenue sur le développement est **XGBoost pondéré + biais par créneau + OLS quadratique**. La validation officielle du parquet diffusé le 30 décembre (850,29 MW de MAE) correspond au correcteur quadratique sur erreurs brutes. Elle constitue une autre expérience, avec arrêt anticipé sur 2024. Le test collectif de 2025 reste réservé à la fin de la comparaison des trois modèles.
+
 ## Fichiers associés
 
+- `code/modeles/residus_xgboost.py` : biais par créneau, régression des erreurs et bootstrap temporel.
 - `code/modeles/xgboost_final.py` : préparation, validation emboîtée, optimisation, pondération et correcteurs.
 - `resultats/xgboost/resultats.json` : scores annuels détaillés, SHAP, Pearson, paramètres et validation 2024.
 - `resultats/xgboost/optuna_30_essais.json` : résultats et hyperparamètres des 30 essais et confirmations.

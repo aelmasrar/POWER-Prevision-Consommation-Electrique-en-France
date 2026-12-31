@@ -15,11 +15,15 @@ import pandas as pd
 import xgboost as xgb
 from dotenv import load_dotenv
 
+if __package__:
+    from .residus_xgboost import RETARDS, preparer_residus, corriger_prevision, correlations_annuelles
+else:
+    from residus_xgboost import RETARDS, preparer_residus, corriger_prevision, correlations_annuelles
+
 RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE))
 ANNEES = (2022, 2023, 2024)
 GRAINES = (42, 123, 456)
-RETARDS = (48, 72, 168)
 CIBLE = "conso_mw"
 RTE = "prevision_j1_mw"
 BASE = dict(objective="reg:squarederror", eval_metric="mae", tree_method="hist",
@@ -231,40 +235,15 @@ def optimiser(plis, ancien=None):
     return best[2], {"origine": "nouvelle recherche", "trial": best[1], "confirmation": best[3]}
 
 
-def corriger(d, pred, historique, degre):
-    """Apprend une correction sur les résidus hors échantillon antérieurs."""
-    reel = d[CIBLE]
-    e = reel - pd.concat([historique, pred]).sort_index()
-    e = e[~e.index.duplicated(keep="last")]
-    # Depuis 2022, ne pas utiliser de résidu d'une prévision simulée
-    # avec météo mesurée : cette prévision n'aurait pas existé à J-1.
-    source = d.source_meteo.reindex(e.index)
-    e = e.where((e.index.year < 2022) | source.isin(["TIGGE", "Open-Meteo"]))
-    # Décalage horaire réel : ne pas recoller les trous.
-    grille = pd.date_range(e.index.min(), e.index.max(), freq="h", tz="UTC")
-    e = e.reindex(grille)
-    z = pd.DataFrame({str(k): e.shift(k) for k in RETARDS}, index=grille)
-    an = pred.index.year[0]
-    h = z.join(e.rename("e")).dropna()
-    h = h[h.index < limite(an)]
-    source = d.source_meteo.reindex(h.index)
-    h = h[(h.index.year < 2022) | source.ne("mesuree")]
-    x = h[list(map(str, RETARDS))].to_numpy()
-    mu, sigma = x.mean(axis=0), x.std(axis=0)
-    sigma[sigma == 0] = 1
-    def phi(v):
-        v = (v-mu)/sigma
-        cols = [np.ones(len(v)), *v.T]
-        if degre == 2:
-            cols += [*(v**2).T, v[:, 0]*v[:, 1], v[:, 0]*v[:, 2], v[:, 1]*v[:, 2]]
-        return np.column_stack(cols)
-    coef = np.linalg.lstsq(phi(x), h.e, rcond=None)[0]
-    # Les retards >= 48 h sont admissibles sous l'hypothèse J-1 12 h / publication +2 h.
-    x_test = z.reindex(pred.index).to_numpy()
-    ok = np.isfinite(x_test).all(axis=1)
-    delta = np.zeros(len(pred))
-    delta[ok] = phi(x_test[ok]) @ coef
-    return pred + delta, {"n": len(h), "disponible_pct": float(100*ok.mean()), "coefficients": coef.tolist()}
+def table_du_pli(d, pred, historique, par_creneau=False):
+    an = pred.index[0].year
+    predictions = pd.concat([historique, pred])
+    return preparer_residus(d[CIBLE], predictions, d.source_meteo, limite(an), par_creneau)
+
+
+def corriger(d, pred, historique, degre, par_creneau=False):
+    table = table_du_pli(d, pred, historique, par_creneau)
+    return corriger_prevision(table, pred, limite(pred.index[0].year), degre)
 
 
 def pearson(d, pred):
@@ -362,7 +341,7 @@ def main(args):
     journal("Choix de la pondération", "Sélectionner un gain stable", f"beta={beta}, p={p}",
             "Marche", bilan(w["scores"]), "Tester les correcteurs.")
     corr = pearson(d, predopt)
-    journal("Pearson des résidus", "Mesurer la dépendance temporelle", "Retards 48, 72, 168 h ; grille UTC.",
+    journal("Pearson descriptif du modèle optimisé sans pondération", "Mesurer la dépendance temporelle", "Retards 48, 72, 168 h ; grille UTC.",
             "Marche", str(corr), "Régression OLS linéaire et quadratique.")
     hist = {}
     for nom, (b, pl, dev) in {"opt": (0,0,predopt), "pond": (beta,p,pw)}.items():
@@ -395,6 +374,30 @@ def main(args):
                         "Marche", f"MAE {r['MAE']:.2f} MW, RMSE {r['RMSE']:.2f} MW ; correction {infos['disponible_pct']:.2f} %.",
                         "Comparer aux prédictions non corrigées.")
             configs[label]=(liste,pd.concat(preds),b,pl,degre,nom)
+    noms_creneau = ("Pondéré + biais par créneau", "Pondéré + biais + OLS linéaire",
+                    "Pondéré + biais + OLS quadratique")
+    scores_creneau = {label: [] for label in noms_creneau}
+    predictions_creneau = {label: [] for label in noms_creneau}
+    diagnostic = {}
+    for an in ANNEES:
+        pre = pw[pw.index.year == an]
+        passe = hist["pond"][hist["pond"].index.year < an]
+        table = table_du_pli(d, pre, passe, par_creneau=True)
+        diagnostic[an] = correlations_annuelles(table, d.note, an, len(ANNEES)*len(RETARDS))
+        journal(f"Pearson du XGBoost pondéré {an}", "Isoler la dépendance après le biais par créneau",
+                "Blocs de 14 et 28 jours, 20 000 tirages, Bonferroni sur neuf corrélations.",
+                "Calcul terminé", str(diagnostic[an]), "Comparer les corrections sur les mêmes heures.")
+        test = d.loc[pre.index]
+        for degre, label in enumerate(noms_creneau):
+            estimation, _ = corriger_prevision(table, pre, limite(an), degre)
+            mesures = scores(test[test.note], estimation[test.note])
+            scores_creneau[label].append({"annee": an, **mesures})
+            predictions_creneau[label].append(estimation)
+            journal(f"{label}, {an}", "Évaluer la correction sur le pli chronologique",
+                    "Biais et coefficients ajustés uniquement sur les années précédentes.",
+                    "Calcul terminé", bilan([mesures]), "Comparer les configurations.")
+    for degre, label in enumerate(noms_creneau):
+        configs[label] = (scores_creneau[label], pd.concat(predictions_creneau[label]), beta, p, degre, "pond")
     rte = [{"annee":a,**scores(d[(d.index.year==a)&d.note], d.loc[(d.index.year==a)&d.note,RTE])} for a in ANNEES]
     naive = [{"annee":a,**scores(d[(d.index.year==a)&d.note],d.loc[(d.index.year==a)&d.note,"lag_168h"])} for a in ANNEES]
     valides = [(nom, v) for nom,v in configs.items() if nom=="Optimisé" or (nom!="Référence" and admissible(v[0], opt))]
@@ -402,8 +405,9 @@ def main(args):
     _, _, b, pl, degre, hnom = choix
     # Le fichier équipe correspond au montage officiel (arrêt anticipé sur 2024).
     pre, arbres = final_2024(d, features, cat, params, b, pl)
-    if degre:
-        pre, _ = corriger(d,pre,hist[hnom][hist[hnom].index.year<2024],degre)
+    if degre or nom in noms_creneau:
+        pre, _ = corriger(d, pre, hist[hnom][hist[hnom].index.year < 2024], degre,
+                          par_creneau=nom in noms_creneau)
     test = d.loc[pre.index]
     commun = pd.DataFrame({"heure_utc":test.index, "reel_mw":test[CIBLE].values,
                            "prevu_mw":pre.values, "rte_j1_mw":test[RTE].values,
@@ -415,6 +419,7 @@ def main(args):
     officiel_rte = scores(test[test.note],test.loc[test.note,RTE])
     resume = {"parametres":params,"optuna":recherche,"variables":features,"coverage":n,
               "shap":dict(zip(features,np.mean(imp,axis=0).tolist())), "pearson":corr,
+              "diagnostic_residus_ponderes": diagnostic,
               "poids": {"beta":beta,"p":p}, "configurations":{k:v[0] for k,v in configs.items()},
               "RTE":rte,"naive":naive,"choix":nom,"officiel_2024":officiel,"RTE_2024":officiel_rte,
               "arbres_officiel":arbres}
